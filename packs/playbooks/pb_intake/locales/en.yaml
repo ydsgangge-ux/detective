@@ -1,0 +1,7 @@
+review_status: draft
+playbook.pb_intake.name: Intake and Preliminary Assessment
+playbook.pb_intake.step.1: Record the incident type, time, location and known parties
+playbook.pb_intake.step.2: Fix the analysis question, perspective and jurisdiction
+playbook.pb_intake.step.3: Flag information gaps and confidentiality level
+playbook.pb_intake.pitfall.1: Reasoning before the scope is fixed
+playbook.pb_intake.pitfall.2: Copying procedural tropes across jurisdictions

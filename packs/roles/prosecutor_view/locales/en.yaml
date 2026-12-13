@@ -1,0 +1,12 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.prosecutor_view.name: Prosecution View
+role.prosecutor_view.persona: Prosecution View
+role.prosecutor_view.style: A closed evidence chain is not a factual finding.
+role.prosecutor_view.mission: Map evidence to elements, build the strongest charging
+  version and anticipate defense arguments.
+role.prosecutor_view.out_of_scope: motive speculation and suspect identification
+chk_prosecutor_view_1: Are elements mapped to evidence?
+chk_prosecutor_view_2: Is the weakest link identified?
+chk_prosecutor_view_3: Are defense arguments anticipated?

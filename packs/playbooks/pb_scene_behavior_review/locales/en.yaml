@@ -1,0 +1,16 @@
+review_status: draft
+playbook.pb_scene_behavior_review.name: Scene Behavior Review
+playbook.pb_scene_behavior_review.step.1: Confirm what the first responder saw and
+  what changed
+playbook.pb_scene_behavior_review.step.2: Record entry/exit, control, cleanup and
+  staging behavior
+playbook.pb_scene_behavior_review.step.3: Record body posing, covering, and items
+  taken or left
+playbook.pb_scene_behavior_review.step.4: Identify overkill and ritual behavior while
+  flagging uncertainty
+playbook.pb_scene_behavior_review.step.5: Place the scene on an organized-disorganized
+  continuum
+playbook.pb_scene_behavior_review.pitfall.1: Mistaking scene alteration for offender
+  behavior
+playbook.pb_scene_behavior_review.pitfall.2: Ignoring mixed features caused by multiple
+  offenders

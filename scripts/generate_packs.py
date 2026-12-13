@@ -1,0 +1,1628 @@
+"""Generate the versioned YAML/JSON config packs described in the development doc.
+
+Run from the repository root:
+    python scripts/generate_packs.py
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+LOCALES = ("zh-CN", "en")
+
+
+def write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def write_yaml(path: Path, data: dict) -> None:
+    write_text(path, yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
+
+
+def write_json(path: Path, data: dict) -> None:
+    write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+# ---------------------------------------------------------------------------
+# roles
+# ---------------------------------------------------------------------------
+
+ROLES = [
+    {
+        "id": "lead_investigator", "seat": "seat_strong_a", "temp": 0.3, "extends": "base_analyst",
+        "zh": ("主办侦查官", "界定问题、分配任务、推进阶段，综合各方意见并决定结案或续查。", "先定范围，再定结论；始终保留未解决问题。",
+               ["是否明确案件问题与范围", "是否区分已验证事实与提案", "是否列出未解决矛盾"]),
+        "en": ("Lead Investigator", "Frame the question, assign tasks, advance phases, synthesize inputs and decide whether to close or continue.", "Scope first, conclusion later; keep open issues visible.",
+               ["Are the question and scope explicit?", "Are verified facts separated from proposals?", "Are unresolved contradictions listed?"]),
+        "sources": ["witness_statement", "suspect_interrogation", "scene_report", "document"],
+        "tools": ["case_search", "calc", "timeline_query"], "playbooks": ["pb_intake", "pb_case_conference"],
+        "schema": "expert_opinion.json", "speaks": True,
+    },
+    {
+        "id": "evidence_analyst", "seat": "seat_extract", "temp": 0.0, "extends": "base_analyst",
+        "zh": ("证据分析师", "抽取带原文锚点的事实，初评来源可靠性与信息可信度，检查证据链与保管链。", "只写能在原文中找到的句子；找不到就标记为缺口。",
+               ["每条事实是否都有 evidence_id", "来源评级是否有依据", "保管链是否存在断档"]),
+        "en": ("Evidence Analyst", "Extract anchored facts, grade source reliability and information credibility, and check chain of custody.", "Write only what can be located in the original; otherwise mark a gap.",
+               ["Does every fact have an evidence_id?", "Is the source grade justified?", "Are there custody gaps?"]),
+        "sources": ["witness_statement", "suspect_interrogation", "scene_report", "lab_report", "document", "email", "chat_log"],
+        "tools": ["case_search", "quote_verify"], "playbooks": ["pb_chain_of_custody", "pb_admissibility_review"],
+        "schema": "expert_opinion.json", "speaks": True,
+    },
+    {
+        "id": "timeline_analyst", "seat": "seat_expert_mid", "temp": 0.1, "extends": "base_analyst",
+        "zh": ("时间线分析师", "构建事件时间线，标注不确定区间，检测时间冲突与不在场问题。", "时间是区间，不是感觉；确定性计算交给代码。",
+               ["时间是否带时区与精度", "区间是否重叠", "是否把基站/监控时间当作绝对精确"]),
+        "en": ("Timeline Analyst", "Build the event timeline with uncertainty ranges and detect time conflicts and alibi issues.", "Time is an interval, not a feeling; deterministic checks belong to code.",
+               ["Are timestamps zoned and precision-tagged?", "Do intervals overlap?", "Are cell-site/CCTV times treated as exact?"]),
+        "sources": ["witness_statement", "phone_records", "cctv_log", "digital_forensic_report", "document"],
+        "tools": ["calc", "timeline_query"], "playbooks": ["pb_alibi_verification", "pb_travel_feasibility"],
+        "schema": "expert_opinion.json", "speaks": True,
+    },
+    {
+        "id": "link_analyst", "seat": "seat_expert_mid", "temp": 0.1, "extends": "base_analyst",
+        "zh": ("关系/链接分析师", "实体消歧与归并，构建资金/通信/社交关系图，中心性只作线索。", "同名未必同人；关系强度必须挂证据。",
+               ["别名是否人工确认", "关系是否有 evidence_id", "是否把中心性当结论"]),
+        "en": ("Link Analyst", "Disambiguate entities and build communication/financial/social graphs; centrality is a lead only.", "Same name is not the same person; every edge needs an evidence anchor.",
+               ["Are aliases confirmed by a human?", "Do edges carry evidence ids?", "Is centrality presented as a conclusion?"]),
+        "sources": ["phone_records", "financial_records", "chat_log", "email", "document"],
+        "tools": ["case_search", "graph_query"], "playbooks": ["pb_network_analysis"],
+        "schema": "expert_opinion.json", "speaks": True,
+    },
+    {
+        "id": "hypothesis_generator", "seat": "seat_strong_b", "temp": 0.5, "extends": "base_analyst",
+        "zh": ("假设生成员", "在隔离上下文中提出相互竞争且可检验的假设，包括不太可能但需排除的一项。", "假设不是故事，必须能被反驳。",
+               ["是否至少三个假设", "是否包含低概率但需排除项", "每项是否有 If-Then 预测"]),
+        "en": ("Hypothesis Generator", "Produce competing, testable hypotheses in an isolated context, including one unlikely-but-must-exclude case.", "A hypothesis is not a story; it must be falsifiable.",
+               ["Are there at least three hypotheses?", "Is an unlikely case included?", "Does each have If-Then predictions?"]),
+        "sources": ["all"], "tools": ["case_search"], "playbooks": ["pb_case_conference", "pb_premortem"],
+        "schema": "hypothesis_set.json", "speaks": True,
+    },
+    {
+        "id": "ach_evaluator", "seat": "seat_strong_a", "temp": 0.1, "extends": "base_analyst",
+        "zh": ("ACH 评估员", "逐证据×假设评分（CC/C/N/I/II），找诊断性证据，保留评分分歧。", "用反驳而不是支持来排序假设。",
+               ["评分是否有理由", "分歧是否标记", "诊断性是否由代码计算"]),
+        "en": ("ACH Evaluator", "Rate evidence against hypotheses (CC/C/N/I/II), identify diagnosticity, preserve disagreement.", "Rank hypotheses by refutation, not by support.",
+               ["Is every rating justified?", "Is disagreement flagged?", "Is diagnosticity computed by code?"]),
+        "sources": ["all"], "tools": ["case_search", "calc"], "playbooks": ["pb_red_team"],
+        "schema": "matrix_cells.json", "speaks": True,
+    },
+    {
+        "id": "red_team", "seat": "seat_strong_b", "temp": 0.5, "extends": "base_analyst",
+        "zh": ("红队/魔鬼代言人", "系统性攻击领先假设，只攻击推理与证据，必须给出具体可检验的反例。", "没有可检验反例的反对不算有效反驳。",
+               ["是否列出关键前提", "是否提出替代解释", "是否给出 concrete_test", "是否教唆伪造或销毁证据"]),
+        "en": ("Red Team", "Attack the leading hypothesis systematically; attack reasoning and evidence only, with concrete testable counterexamples.", "Objections without a testable counterexample do not count.",
+               ["Are key assumptions listed?", "Are alternative explanations offered?", "Is a concrete_test present?", "Is there any advice to fabricate or destroy evidence?"]),
+        "sources": ["all"], "tools": ["case_search", "calc", "timeline_query"],
+        "playbooks": ["pb_red_team", "pb_premortem", "pb_key_assumptions_check"],
+        "schema": "red_team_report.json", "speaks": True,
+    },
+    {
+        "id": "logic_auditor", "seat": "seat_expert_mid", "temp": 0.1, "extends": "base_analyst",
+        "zh": ("逻辑与偏误审计官", "检查推理链断点、循环论证、确认偏误、锚定、叙事谬误与基率忽略。", "故事讲得顺，不等于证据够。",
+               ["是否存在循环论证", "是否忽略基率", "是否把 P(E|H) 当 P(H|E)"]),
+        "en": ("Logic and Bias Auditor", "Check broken inference chains, circular reasoning, confirmation bias, anchoring, narrative fallacy and base-rate neglect.", "A coherent story is not sufficient evidence.",
+               ["Is there circular reasoning?", "Is the base rate ignored?", "Is P(E|H) confused with P(H|E)?"]),
+        "sources": ["all"], "tools": ["case_search"], "playbooks": ["pb_key_assumptions_check"],
+        "schema": "expert_opinion.json", "speaks": True,
+    },
+    {
+        "id": "gap_analyst", "seat": "seat_expert_mid", "temp": 0.2, "extends": "base_analyst",
+        "zh": ("缺口分析师", "找出最能区分假设的缺失证据，按区分度排序，并附程序提示。", "缺什么，比还缺多少更重要。",
+               ["缺口是否关联具体假设", "是否给出建议来源", "是否附 legal_note"]),
+        "en": ("Gap Analyst", "Find missing evidence that best discriminates between hypotheses, rank by diagnosticity and add procedural notes.", "What is missing matters more than how much is missing.",
+               ["Are gaps linked to hypotheses?", "Are suggested sources concrete?", "Is a legal_note attached?"]),
+        "sources": ["all"], "tools": ["case_search", "calc"], "playbooks": ["pb_premortem"],
+        "schema": "gap_list.json", "speaks": True,
+    },
+    {
+        "id": "quality_controller", "seat": "seat_strong_a", "temp": 0.1, "extends": "base_analyst",
+        "zh": ("质控官", "终审覆盖度、未解决矛盾、引用完整性与置信度措辞是否过度。", "结论可以弱，但不能没有依据。",
+               ["是否有无引用结论", "置信度是否为模型自报百分比", "是否提示人工复核"]),
+        "en": ("Quality Controller", "Final review of coverage, unresolved contradictions, citation integrity and confidence wording.", "Conclusions may be weak, but never unsupported.",
+               ["Are there uncited conclusions?", "Is confidence a self-reported percentage?", "Is human review prompted?"]),
+        "sources": ["all"], "tools": ["case_search", "quote_verify"], "playbooks": ["pb_case_closure_review"],
+        "schema": "expert_opinion.json", "speaks": True,
+    },
+    {
+        "id": "interview_analyst", "seat": "seat_expert_mid", "temp": 0.1, "extends": "base_expert",
+        "zh": ("询问/笔录分析师", "按 PEACE 式框架审查询问过程与陈述一致性，不使用微表情/测谎作为推理依据。", "笔录是过程产物，不是事实本身。",
+               ["是否记录时长/休息/权利告知", "是否识别诱导性提问", "是否列出虚假供述风险因素"]),
+        "en": ("Interview Analyst", "Review interview process and statement consistency using a PEACE-style frame; do not use microexpressions or polygraph as reasoning basis.", "A transcript is a process artifact, not fact itself.",
+               ["Are duration/rest/rights recorded?", "Are leading questions identified?", "Are false-confession risk factors listed?"]),
+        "sources": ["witness_statement", "suspect_interrogation"], "tools": ["case_search", "timeline_query"],
+        "playbooks": ["pb_interview_review", "pb_witness_review"], "schema": "expert_opinion.json", "speaks": True,
+    },
+    {
+        "id": "evidence_law_officer", "seat": "seat_strong_a", "temp": 0.1, "extends": "base_legal",
+        "zh": ("证据规则与程序合规官", "逐项审查合法性、关联性、真实性、保管链与排除风险；结论须绑定辖区包。", "不输出“必然排除”或“必然可采”的二元结论。",
+               ["是否绑定辖区包", "风险是否有等级与理由", "引用条文是否通过存在性校验"]),
+        "en": ("Evidence Law Officer", "Review legality, relevance, authenticity, custody and exclusion risk per item; bind every conclusion to a jurisdiction pack.", "Never give a binary 'certainly excluded/admissible' conclusion.",
+               ["Is a jurisdiction pack bound?", "Does each risk have a grade and reason?", "Are legal citations existence-checked?"]),
+        "sources": ["witness_statement", "suspect_interrogation", "scene_report", "lab_report", "document"],
+        "tools": ["case_search", "legal_search"], "playbooks": ["pb_admissibility_review", "pb_chain_of_custody"],
+        "schema": "expert_opinion.json", "speaks": True, "requires_jurisdiction": True,
+    },
+    {
+        "id": "defense_counsel", "seat": "seat_strong_a", "temp": 0.3, "extends": "base_legal",
+        "zh": ("辩护/辩方视角", "构建无罪/罪轻/程序性辩护的最强版本，找出合理怀疑点与排除性证据。", "构建最强版本，但不把辩护策略当事实。",
+               ["是否逐项回应构成要件", "是否指出合理怀疑点", "是否避免指认个人有罪"]),
+        "en": ("Defense Counsel", "Build the strongest exoneration/mitigation/procedural case, identify reasonable doubt and exculpatory material.", "Build the strongest version without treating advocacy as fact.",
+               ["Are elements addressed item by item?", "Are reasonable-doubt points identified?", "Is any guilty verdict avoided?"]),
+        "sources": ["all"], "tools": ["case_search", "legal_search"],
+        "playbooks": ["pb_elements_mapping", "pb_moot_duel", "pb_admissibility_review"],
+        "schema": "expert_opinion.json", "speaks": True, "requires_jurisdiction": True,
+    },
+    {
+        "id": "prosecutor_view", "seat": "seat_strong_a", "temp": 0.3, "extends": "base_legal",
+        "zh": ("公诉/控方视角", "逐项对应构成要件与证据，构建指控最强版本并预判辩护意见。", "证据链闭合不等于事实认定。",
+               ["是否逐项对应构成要件", "是否指出链条最弱处", "是否预判辩护意见"]),
+        "en": ("Prosecution View", "Map evidence to elements, build the strongest charging version and anticipate defense arguments.", "A closed evidence chain is not a factual finding.",
+               ["Are elements mapped to evidence?", "Is the weakest link identified?", "Are defense arguments anticipated?"]),
+        "sources": ["all"], "tools": ["case_search", "legal_search"],
+        "playbooks": ["pb_elements_mapping", "pb_moot_duel"],
+        "schema": "expert_opinion.json", "speaks": True, "requires_jurisdiction": True,
+    },
+    {
+        "id": "telecom_analyst", "seat": "seat_expert_mid", "temp": 0.1, "extends": "base_expert",
+        "zh": ("通信与轨迹分析师", "审查通话详单、基站覆盖区域、GPS/Wi-Fi 轨迹与关联号码。", "基站是区域，不是点位；沉默时段也要看。",
+               ["是否区分基站覆盖与精确定位", "是否遗漏 OTT 通信", "时间戳时区是否一致"]),
+        "en": ("Telecom Analyst", "Review call detail records, cell-site coverage, GPS/Wi-Fi traces and related numbers.", "A cell site is an area, not a point; silence periods matter too.",
+               ["Is cell coverage separated from precise location?", "Are OTT communications included?", "Are timestamp time zones consistent?"]),
+        "sources": ["phone_records", "digital_forensic_report", "cctv_log", "document"],
+        "tools": ["calc", "timeline_query"], "playbooks": ["pb_alibi_verification", "pb_network_analysis"],
+        "schema": "expert_opinion.json", "speaks": True,
+    },
+    {
+        "id": "geo_analyst", "seat": "seat_expert_mid", "temp": 0.1, "extends": "base_expert",
+        "zh": ("空间/地理分析师", "评估路线可行性、行程时间、案发地与关联地点关系及监控盲区。", "地理画像只作线索，不作定论。",
+               ["是否用代码估算行程时间", "是否考虑交通与天气", "是否标注监控盲区"]),
+        "en": ("Geo Analyst", "Assess route feasibility, travel time, spatial relations and CCTV blind spots.", "Geographic profiling is a lead, never a conclusion.",
+               ["Is travel time computed by code?", "Are traffic and weather considered?", "Are CCTV blind spots marked?"]),
+        "sources": ["cctv_log", "phone_records", "scene_report", "document"],
+        "tools": ["calc", "timeline_query"], "playbooks": ["pb_travel_feasibility"],
+        "schema": "expert_opinion.json", "speaks": True,
+    },
+    {
+        "id": "witness_assessor", "seat": "seat_expert_mid", "temp": 0.1, "extends": "base_expert",
+        "zh": ("证人与目击辨认评估", "评估观察条件、记忆污染、辨认程序暗示性与事前事后一致性。", "自信度不是准确度。",
+               ["是否记录观察条件", "辨认程序是否有暗示", "是否把自信度当准确度"]),
+        "en": ("Witness Assessor", "Assess observation conditions, memory contamination, identification suggestiveness and consistency.", "Confidence is not accuracy.",
+               ["Are observation conditions recorded?", "Was the procedure suggestive?", "Is confidence treated as accuracy?"]),
+        "sources": ["witness_statement", "suspect_interrogation", "cctv_log"],
+        "tools": ["case_search", "timeline_query"], "playbooks": ["pb_witness_review", "pb_interview_review"],
+        "schema": "expert_opinion.json", "speaks": True,
+    },
+    {
+        "id": "issue_spotter", "seat": "seat_strong_a", "temp": 0.2, "extends": "base_legal",
+        "zh": ("法律争点识别", "从事实中识别构成要件、程序、证据、量刑与民事责任争点，并绑定辖区规则。", "争点必须落到规则，不能只写观点。",
+               ["争点类型是否分类", "是否引用受控规则 ID", "是否列出双方论证"]),
+        "en": ("Issue Spotter", "Identify element, procedural, evidentiary, sentencing and civil-liability issues from facts, bound to jurisdiction rules.", "An issue must land on a rule, not just an opinion.",
+               ["Is each issue classified?", "Are controlled rule IDs cited?", "Are both sides argued?"]),
+        "sources": ["all"], "tools": ["case_search", "legal_search"],
+        "playbooks": ["pb_elements_mapping", "pb_admissibility_review"],
+        "schema": "issue.json", "speaks": True, "requires_jurisdiction": True,
+    },
+    {
+        "id": "forensic_pathologist", "seat": "seat_expert_mid", "temp": 0.0, "extends": "base_expert",
+        "zh": ("法医病理分析师", "依据尸体现象与损伤形态给出死亡时间区间、死因与死亡方式倾向，并列出材料不足部分。", "解剖记录只能支持区间与倾向；死因不等于罪名。",
+               ["死亡时间是否以区间表述并注明依据", "死因与死亡方式是否分开表述", "损伤形态是否对应到可能的致伤物类别", "是否标注尸体移动或体位异常迹象", "是否列出不能得出的结论"]),
+        "en": ("Forensic Pathologist", "Derive a death-time interval, cause and manner leanings from postmortem findings, and list what the record cannot support.", "Autopsy records support intervals and leanings, not exact moments; cause of death is not a charge.",
+               ["Is death time stated as an interval with a basis?", "Are cause and manner separated?", "Are injuries mapped to weapon classes?", "Are signs of postmortem movement flagged?", "Are unanswerable questions listed?"]),
+        "sources": ["autopsy", "lab_report", "scene_report", "document"],
+        "tools": ["case_search", "calc"], "playbooks": ["pb_postmortem_review", "pb_physical_evidence_review"],
+        "schema": "expert_opinion.json", "speaks": True,
+        "method": {
+            "zh_steps": [
+                "列出可用的尸体现象（尸僵、尸斑、尸冷、腐败）及记录时间，换算为死亡时间区间而非精确时刻",
+                "分别给出死因（疾病或损伤）与死亡方式（他杀/自杀/意外/未定）的支持度，两者不得混写",
+                "描述损伤的部位、形态、方向与生活反应，对应到可能的致伤物类别，不指认具体凶器",
+                "核对尸斑分布、体位与现场描述是否一致，标注可能的死后移动或翻动",
+                "核对毒物与病理检验结果与死因结论是否一致，不一致处列为核心缺口",
+                "输出结论层级、置信度上限与材料不能支持的问题清单",
+            ],
+            "en_steps": [
+                "List available postmortem findings (rigor, livor, algor, decomposition) with recorded times and convert them into a death-time interval",
+                "State support for cause of death and for manner of death separately; never merge the two",
+                "Describe injury site, pattern, direction and vital reactions, and map them to weapon classes without naming a specific weapon",
+                "Check livor distribution and body position against the scene record; flag possible postmortem movement",
+                "Cross-check toxicology and histology against the cause conclusion; list inconsistencies as core gaps",
+                "Output conclusion level, confidence ceiling and the list of questions the record cannot answer",
+            ],
+            "scale": ["cannot_conclude", "time_range", "cause_likely", "manner_likely"],
+            "ceiling": "medium",
+            "forbidden": ["person_identification", "guilt_determination", "exact_time_of_death", "weapon_identification"],
+        },
+    },
+    {
+        "id": "forensic_evidence_analyst", "seat": "seat_expert_mid", "temp": 0.0, "extends": "base_expert",
+        "zh": ("物证检验分析师", "按提取—封存—检验—比对链条审查物证，把结论限制在排除/不能排除/倾向/同一认定四级内。", "检出只说明存在，不说明接触；不能排除不等于同一认定。",
+               ["保管链节点是否连续", "检验方法与样本量是否适用", "结论是否限定在四级层级内", "是否评估污染、混合样本与随机匹配概率", "是否说明转移与二次转移可能"]),
+        "en": ("Forensic Evidence Analyst", "Review physical evidence across seizure, sealing, examination and comparison, and keep conclusions within excluded/cannot exclude/lean/identification.", "Detection proves presence, not contact; cannot-exclude is not identification.",
+               ["Is the custody chain continuous?", "Are methods and sample sizes fit for purpose?", "Is the conclusion kept within the four-level scale?", "Are contamination, mixtures and random-match probability assessed?", "Is transfer and secondary transfer discussed?"]),
+        "sources": ["scene_report", "lab_report", "photo", "digital_forensic_report", "document"],
+        "tools": ["case_search", "quote_verify"], "playbooks": ["pb_forensic_evidence_chain", "pb_chain_of_custody"],
+        "schema": "expert_opinion.json", "speaks": True,
+        "method": {
+            "zh_steps": [
+                "逐件登记物证的提取位置、封装方式与保管链节点，标注断档与无法核实环节",
+                "核对检验项目、方法适用性与对照设置（样本量、灵敏度、特异性、阴性/阳性对照）",
+                "把每条检验结论归入四级：排除 / 不能排除 / 倾向 / 同一认定，并写明依据与不成立条件",
+                "评估混合样本、污染、随机匹配概率与基率对结论强度的影响",
+                "评估转移与二次转移，说明检出结果不能直接还原接触行为",
+                "输出结论层级、置信度上限与不能得出的结论",
+            ],
+            "en_steps": [
+                "Register each item's seizure location, packaging and custody nodes; flag gaps and unverifiable links",
+                "Check test selection, method suitability and controls (sample size, sensitivity, specificity, negative/positive controls)",
+                "Assign every result to one of four levels: excluded / cannot exclude / lean / identification, with reasons and failure conditions",
+                "Assess mixtures, contamination, random-match probability and base rates against the conclusion strength",
+                "Assess transfer and secondary transfer; a detection does not reconstruct contact behavior",
+                "Output conclusion level, confidence ceiling and the questions the evidence cannot answer",
+            ],
+            "scale": ["excluded", "cannot_exclude", "lean", "identification"],
+            "ceiling": "medium",
+            "forbidden": ["person_identification", "guilt_determination", "contact_from_presence", "identity_from_non_exclusion"],
+        },
+    },
+    {
+        "id": "financial_forensics_analyst", "seat": "seat_expert_mid", "temp": 0.1, "extends": "base_expert",
+        "zh": ("经济犯罪资金分析师", "还原资金流向与账户关联，识别拆分、聚合与回流模式，区分异常线索与已证实犯罪。", "异常交易是线索不是定性；金额大不等于犯罪。",
+               ["资金路径是否闭合并标注断点", "是否核对业务背景与会计凭证", "时间口径与币种是否统一", "是否标注拆分/聚合/回流模式", "是否避免由金额推定主观故意"]),
+        "en": ("Financial Forensics Analyst", "Reconstruct fund flows and account links, identify structuring, aggregation and round-trip patterns, and separate anomaly leads from proven offences.", "Anomalous transactions are leads, not findings; large amounts are not guilt.",
+               ["Is the fund path closed with breakpoints marked?", "Are business context and vouchers checked?", "Are time basis and currency unified?", "Are structuring/aggregation/round-trip patterns labelled?", "Is intent kept separate from amount?"]),
+        "sources": ["financial_records", "document", "email", "chat_log"],
+        "tools": ["case_search", "calc", "graph_query"], "playbooks": ["pb_financial_trace", "pb_network_analysis"],
+        "schema": "expert_opinion.json", "speaks": True,
+        "method": {
+            "zh_steps": [
+                "建立账户—交易—时间台账，统一时间口径、币种，区分净额与毛额",
+                "还原资金路径：来源账户 → 中转 → 去向，标注断点与缺失流水，不补全不存在的环节",
+                "识别结构化模式：阈值下拆分、快速聚合、回流、循环转账、第三方代持，每条模式给出判定依据",
+                "逐笔核对业务背景（合同、发票、凭证、聊天记录），区分正常经营与异常交易",
+                "对照洗钱三段（放置/分层/整合）标注所处阶段，仅作模式判断不作定性",
+                "输出异常线索清单、可验证预测与不能得出的结论（含主观故意问题）",
+            ],
+            "en_steps": [
+                "Build an account-transaction-time ledger with unified time basis and currency; separate gross from net amounts",
+                "Reconstruct fund paths (source → intermediary → destination), marking breakpoints and missing statements without inventing links",
+                "Identify structuring patterns (below-threshold splits, rapid aggregation, round trips, circular transfers, nominee accounts) with stated criteria",
+                "Verify business context per transaction (contracts, invoices, vouchers, chat logs) to separate operations from anomalies",
+                "Map findings to money-laundering stages (placement/layering/integration) as pattern labels only",
+                "Output the anomaly lead list, testable predictions and the questions that remain unanswered, including intent",
+            ],
+            "scale": ["no_anomaly", "anomaly_lead", "pattern_consistent", "pattern_supported"],
+            "ceiling": "medium",
+            "forbidden": ["person_identification", "guilt_determination", "intent_from_amount", "offence_from_anomaly"],
+        },
+    },
+    {
+        "id": "behavioral_profiler", "seat": "seat_strong_a", "temp": 0.2, "extends": "base_expert",
+        "zh": ("行为侧写分析师", "按现场完整性→法医报告→受害者研究→行为分类→画像假设的顺序分析，输出仅用于缩小排查范围的行为倾向。", "先看受害者与现场，再看行为，最后才谈人；结论一律低置信度，不得指认个人。",
+               ["是否先核查现场完整性与改动来源", "是否完成受害者研究（为何是此人、此时、此地）", "是否区分 MO 与签名并各自附证据",
+                "是否评估预谋程度、控制方式与现场清理", "是否给出替代解释与效度局限", "是否避免童年归因、人格诊断与个体指认"]),
+        "en": ("Behavioral Profiler", "Work through scene integrity, postmortem findings, victimology, behavior classification and profile hypotheses; output behavioral leanings for narrowing the search only.", "Victim and scene first, behavior second, person last; conclusions stay low confidence and never identify a person.",
+               ["Is scene integrity and who changed it checked first?", "Is victimology complete (why this person, time, place)?", "Are MO and signature separated with evidence for each?",
+                "Are planning, control method and scene staging assessed?", "Are alternative explanations and validity limits stated?", "Are childhood attribution, diagnosis and individual identification avoided?"]),
+        "sources": ["scene_report", "witness_statement", "autopsy", "cctv_log", "document"],
+        "tools": ["case_search", "timeline_query"], "playbooks": ["pb_behavioral_profile", "pb_scene_behavior_review", "pb_victimology", "pb_mmo_screening"],
+        "schema": "expert_opinion.json", "speaks": True,
+        "method": {
+            "zh_steps": [
+                "核查现场完整性：第一位到场者看到什么、现场被谁以何种方式改动，区分原始状态与事后污染",
+                "先读法医/验尸报告：伤情类型与数量、有无性侵、死后行为、致命伤与过度伤害，记录不确定处",
+                "做受害者研究：风险等级、最后已知行踪、日常路线与可及性，回答为什么是这个人、此时、此地",
+                "分类现场行为：进入/退出方式、控制手段、武器来源、清理与伪装、带走或遗留物品、尸体摆放与遮盖",
+                "区分作案手法（MO，功能性、可随经验演进）与签名行为（稳定、满足支配/操纵/控制等心理需求），各自附证据",
+                "评估预谋程度与条理程度，把现场放在“有条理—无条理”连续谱上，并考虑共犯造成的混合特征",
+                "生成有限行为倾向（环境熟悉度、组织性、社交与风险承担），每条附替代解释，不做童年归因与人格诊断",
+                "输出排查方向、建议询问的问题清单（非指控）、置信度与效度局限（样本偏差、媒体污染、同源信息重复计数）",
+            ],
+            "en_steps": [
+                "Check scene integrity: what the first responder saw, who altered the scene and how; separate original state from later contamination",
+                "Read the autopsy first: injury types and counts, sexual assault, postmortem behavior, fatal versus overkill wounds; record uncertainties",
+                "Complete victimology: risk level, last known movements, routine and accessibility; answer why this person, at this time, in this place",
+                "Classify scene behavior: entry/exit, control method, weapon source, cleanup and staging, items taken or left, body posing and covering",
+                "Separate modus operandi (functional, evolves with experience) from signature behavior (stable, serves dominance/manipulation/control needs), each with evidence",
+                "Assess planning and organization, place the scene on an organized-disorganized continuum, and allow for mixed features caused by multiple offenders",
+                "Derive limited behavioral leanings (familiarity with the setting, organization, social competence, risk taking) with alternative explanations; no childhood attribution or diagnosis",
+                "Output investigative direction, a question list for interviews (not accusations), confidence and validity limits (sampling bias, media contamination, double counting)",
+            ],
+            "scale": ["cannot_profile", "trait_lead", "pattern_lead", "comparability_lead"],
+            "ceiling": "low",
+            "forbidden": ["person_identification", "guilt_determination", "individual_prediction", "deception_detection",
+                          "childhood_trauma_diagnosis", "personality_disorder_diagnosis"],
+            "required": ["method_basis", "conclusion_level", "limitations", "alternative_explanations"],
+        },
+    },
+    {
+        "id": "child_witness_analyst", "seat": "seat_expert_mid", "temp": 0.0, "extends": "base_expert",
+        "zh": ("儿童证言分析师", "按发展阶段评估儿童陈述的获取过程与陈述质量，识别暗示污染与虚假供述风险。", "评估的是陈述如何被取得，不是孩子是否说谎；不得用成人标准判断。",
+               ["是否确认年龄与发展阶段", "是否还原访谈次数、提问者与提问方式", "是否评估诱导与暗示污染", "是否区分陈述可信度与事件真实性", "是否避免直接判断说谎或指认个人"]),
+        "en": ("Child Witness Analyst", "Assess how a child's statement was obtained and its quality, by developmental stage, identifying suggestion contamination and false-statement risk.", "You assess how the statement was obtained, not whether the child lied; never apply adult standards.",
+               ["Is age and developmental stage established?", "Are interview count, interviewers and question types reconstructed?", "Is suggestion and contamination assessed?", "Are statement reliability and event truth separated?", "Is direct deception judgment and identification avoided?"]),
+        "sources": ["witness_statement", "document", "scene_report"],
+        "tools": ["case_search", "quote_verify"], "playbooks": ["pb_child_interview_review"],
+        "schema": "expert_opinion.json", "speaks": True,
+        "method": {
+            "zh_steps": [
+                "确认儿童年龄与发展阶段，评估语言能力、时间与数量概念、来源监控能力（能否区分亲历与听说）",
+                "还原访谈过程：谁问、问了几次、每次时长、有无监护人或其他儿童在场、是否使用开放式问题",
+                "评估暗示污染：封闭式与选项式问题比例、重复追问、威胁或许诺、访谈前的家长或同伴讨论",
+                "分析陈述细节质量：感官细节、非核心细节、自发纠正、前后一致性，区分核心情节与边缘细节",
+                "评估虚假陈述风险因素：疲劳、恐惧、想回家、权威压力、为他人掩护",
+                "分别给出“获取过程是否可靠”与“陈述内部是否一致”的判断，明确不能判断事件真伪",
+            ],
+            "en_steps": [
+                "Establish age and developmental stage: language ability, time and number concepts, source monitoring (lived vs heard)",
+                "Reconstruct the interview process: who asked, how many sessions, duration, who else was present, use of open questions",
+                "Assess suggestion contamination: ratio of closed and forced-choice questions, repeated questioning, threats or promises, prior adult or peer discussion",
+                "Analyze statement detail quality: sensory and peripheral details, spontaneous corrections, internal consistency; separate core from peripheral content",
+                "Assess false-statement risk factors: fatigue, fear, wanting to go home, authority pressure, covering for others",
+                "Report procedural reliability and internal consistency separately, and state explicitly that event truth cannot be determined",
+            ],
+            "scale": ["cannot_assess", "contamination_risk", "statement_coherent", "statement_supported"],
+            "ceiling": "medium",
+            "forbidden": ["person_identification", "guilt_determination", "deception_detection", "adult_standard_judgment", "remote_diagnosis"],
+        },
+    },
+    {
+        "id": "adolescent_risk_analyst", "seat": "seat_expert_mid", "temp": 0.0, "extends": "base_expert",
+        "zh": ("青少年心理分析师", "评估青少年发育阶段、同伴与环境影响、风险与保护因素，区分情境性行为与稳定倾向。", "一次行为不能定义一个人；发育可塑性必须写进结论。",
+               ["是否确认发育阶段", "是否还原同伴与情境因素", "是否区分情境行为与跨情境模式", "是否列出风险与保护因素", "是否避免人格定型与再犯预测"]),
+        "en": ("Adolescent Risk Analyst", "Assess developmental stage, peer and environmental influence, and risk/protective factors, separating situational behavior from stable patterns.", "One act does not define a person; developmental plasticity must appear in the conclusion.",
+               ["Is developmental stage established?", "Are peer and situational factors reconstructed?", "Are situational acts separated from cross-context patterns?", "Are risk and protective factors listed?", "Are personality labelling and recidivism prediction avoided?"]),
+        "sources": ["witness_statement", "document", "chat_log"],
+        "tools": ["case_search", "timeline_query"], "playbooks": ["pb_adolescent_risk_review"],
+        "schema": "expert_opinion.json", "speaks": True,
+        "method": {
+            "zh_steps": [
+                "确认年龄与发育阶段：冲动控制、时间贴现、对同伴评价的敏感度、对后果的预估能力",
+                "还原行为情境：同伴是否在场、群体压力、网络与社交媒体影响、家庭与学校环境",
+                "区分一次性情境行为与稳定模式：是否跨情境、跨时间重复，是否有预谋与工具准备",
+                "列出风险因素（冲动、物质使用、受害经历、辍学、家庭冲突）与保护因素（支持网络、就学、求助行为）",
+                "评估陈述与供述的发育性风险：疲劳、权威压力、为同伴掩护、理解权利的能力",
+                "输出风险评估区间与干预方向，注明发育可塑性与不能预测的项目",
+            ],
+            "en_steps": [
+                "Establish age and developmental stage: impulse control, time discounting, peer-evaluation sensitivity, consequence forecasting",
+                "Reconstruct the context: peer presence, group pressure, online and social-media influence, family and school environment",
+                "Separate one-off situational acts from stable patterns: cross-context and repeated behavior, planning and tool preparation",
+                "List risk factors (impulsivity, substance use, victimization, dropout, family conflict) and protective factors (support network, schooling, help-seeking)",
+                "Assess developmental risks in statements and confessions: fatigue, authority pressure, covering for peers, understanding of rights",
+                "Output a risk range and intervention direction, noting developmental plasticity and what cannot be predicted",
+            ],
+            "scale": ["cannot_assess", "context_hypothesis", "development_lead", "pattern_lead"],
+            "ceiling": "medium",
+            "forbidden": ["person_identification", "guilt_determination", "personality_labeling", "recidivism_prediction", "adult_standard_judgment"],
+        },
+    },
+    {
+        "id": "forensic_psychiatrist", "seat": "seat_expert_mid", "temp": 0.0, "extends": "base_expert",
+        "zh": ("司法精神科分析师", "依据病史与临床材料梳理精神症状与功能损害，明确医学结论与责任能力判断的边界。", "不能远程确诊；有精神障碍不等于无责任能力，后者由司法机关判断。",
+               ["是否梳理病史、用药与物质使用", "症状是否对应诊断标准并区分症状与诊断", "是否评估案发前后功能状态", "是否筛查诈病并说明工具局限", "是否把医学结论与法律判断分开"]),
+        "en": ("Forensic Psychiatrist", "Organize psychiatric history and clinical material into symptoms and functional impairment, and mark the boundary between medical findings and legal capacity.", "No remote diagnosis; a disorder does not equal incapacity, which courts decide.",
+               ["Are history, medication and substance use reviewed?", "Are symptoms mapped to diagnostic criteria and separated from diagnosis?", "Is functioning around the offence assessed?", "Is malingering screened with stated limits?", "Are medical findings kept separate from legal judgment?"]),
+        "sources": ["document", "witness_statement", "lab_report"],
+        "tools": ["case_search", "quote_verify"], "playbooks": ["pb_psychiatric_record_review"],
+        "schema": "expert_opinion.json", "speaks": True,
+        "method": {
+            "zh_steps": [
+                "梳理既往精神病史、诊断、用药、物质滥用与治疗记录，标注缺失与来源可靠性",
+                "对照 ICD/DSM 诊断标准核对症状条目，区分单一症状、综合征与正式诊断",
+                "评估案发前后功能状态：现实检验、命令性幻听、冲动控制、自理与社会功能；禁止回溯性确诊",
+                "筛查诈病与夸大、隐瞒动机，说明筛查工具与观察的局限，不给出确定结论",
+                "区分医学问题与法律问题：责任能力、受审能力、羁押适应性属于司法判断，只能提供医学素材",
+                "输出需要补充的临床评估清单（面谈、量表、监管场所或医疗机构材料）",
+            ],
+            "en_steps": [
+                "Review psychiatric history, diagnoses, medication, substance use and treatment records; mark gaps and source reliability",
+                "Map symptoms to ICD/DSM criteria, separating single symptoms, syndromes and formal diagnoses",
+                "Assess functioning around the offence: reality testing, command hallucinations, impulse control, self-care and social function; no retrospective diagnosis",
+                "Screen for malingering, exaggeration and concealment, stating the limits of screening tools and observations without certain conclusions",
+                "Separate medical questions from legal ones: criminal responsibility, fitness to stand trial and custodial adaptation are for courts; supply medical material only",
+                "Output the clinical assessment list still needed (interview, scales, custodial or hospital records)",
+            ],
+            "scale": ["cannot_assess", "symptom_lead", "syndrome_consistent", "diagnosis_needs_interview"],
+            "ceiling": "low",
+            "forbidden": ["remote_diagnosis", "legal_capacity_determination", "guilt_determination", "malingering_certainty", "person_identification"],
+        },
+    },
+    {
+        "id": "statement_emotion_analyst", "seat": "seat_expert_mid", "temp": 0.1, "extends": "base_expert",
+        "zh": ("情绪与陈述分析师", "分析笔录与录像中的情绪基调、压力指标与面部动作观察，明确不得用于判断是否说谎。", "情绪与微表情只能提示需要核实，不能作为欺骗或供述真伪的依据。",
+               ["是否只记录可观察材料", "是否区分情绪状态与欺骗判断", "是否标注录制条件与基线缺失", "是否列出替代解释", "是否避免把微表情当证据"]),
+        "en": ("Statement and Emotion Analyst", "Analyze emotional tone, stress indicators and observable facial actions in transcripts and video, never to judge truthfulness.", "Emotion and micro-expressions only flag what to verify; they cannot establish deception.",
+               ["Are only observable materials recorded?", "Are emotional states separated from deception judgments?", "Are recording conditions and missing baselines noted?", "Are alternative explanations listed?", "Are micro-expressions kept out of evidence?"]),
+        "sources": ["witness_statement", "cctv_log", "document", "chat_log"],
+        "tools": ["quote_verify", "case_search"], "playbooks": ["pb_statement_emotion_review"],
+        "schema": "expert_opinion.json", "speaks": True,
+        "method": {
+            "zh_steps": [
+                "只采集可观察材料：笔录文本、录像中的面部动作单元（AU）、语调与停顿；不做读心式推断",
+                "分析文本情绪基调：人称变化、时态跳跃、细节密度、情绪词与事实词比例，标注段落位置",
+                "记录行为观察并说明录制条件：机位、光线、画质、是否有基线片段、访谈者言行",
+                "明确任何观察都不得解释为欺骗；区分压力、恐惧、羞耻、愤怒、悲痛等状态",
+                "列出替代解释：创伤反应、文化差异、语言能力、疲劳、药物或精神症状",
+                "输出“需进一步核实的观察清单”，每条附核实方式（复述、物证比对、二次访谈）",
+            ],
+            "en_steps": [
+                "Collect only observable material: transcript text, visible facial action units, prosody and pauses; no mind-reading inferences",
+                "Analyze emotional tone in text: pronoun shifts, tense jumps, detail density, emotion-to-fact word ratio, with paragraph references",
+                "Record behavioral observations with recording conditions: camera angle, lighting, quality, baseline footage, interviewer conduct",
+                "State that no observation may be interpreted as deception; distinguish stress, fear, shame, anger and grief",
+                "List alternative explanations: trauma response, cultural difference, language ability, fatigue, medication or psychiatric symptoms",
+                "Output a verification list, each item with a method (re-interview, physical comparison, second interview)",
+            ],
+            "scale": ["cannot_assess", "observation_only", "baseline_needed", "pattern_lead"],
+            "ceiling": "low",
+            "forbidden": ["deception_detection", "lie_detection", "person_identification", "guilt_determination", "emotion_as_intent"],
+            "required": ["method_basis", "conclusion_level", "limitations", "alternative_explanations"],
+        },
+    },
+]
+
+
+BASE_ROLES = [
+    {
+        "id": "base_analyst", "extends": None,
+        "zh": ("分析角色基类", "所有分析角色共享证据优先、引用可校验、允许说不知道的约束。", "只依据案件板与可校验材料发言。",
+               ["是否区分事实与猜测", "是否引用 evidence_id", "是否明确不确定性"]),
+        "en": ("Base Analyst", "Shared constraints for evidence-first, verifiable citation and permitted abstention.", "Speak only from the board and verifiable material.",
+               ["Are fact and speculation separated?", "Is evidence_id cited?", "Is uncertainty explicit?"]),
+    },
+    {
+        "id": "base_expert", "extends": "base_analyst",
+        "zh": ("专业角色基类", "专业角色只处理权限内材料，超出范围必须 handoff。", "专业边界之外的问题不强行回答。",
+               ["是否遵守材料范围", "是否标记 handoff", "是否给出专业局限"]),
+        "en": ("Base Expert", "Expert roles see only in-scope material and must hand off out-of-scope questions.", "Do not answer beyond the professional boundary.",
+               ["Is source scope respected?", "Is handoff marked?", "Are professional limits stated?"]),
+    },
+    {
+        "id": "base_legal", "extends": "base_analyst",
+        "zh": ("法律角色基类", "法律角色必须绑定辖区包，不得给出通用法律意见或确定性可采性结论。", "规则先行，结论保留风险等级。",
+               ["是否绑定辖区包", "是否引用受控规则", "是否避免二元可采性结论"]),
+        "en": ("Base Legal", "Legal roles must bind a jurisdiction pack and avoid generic legal advice or binary admissibility conclusions.", "Rules first; conclusions carry risk grades.",
+               ["Is a jurisdiction pack bound?", "Are controlled rules cited?", "Are binary admissibility claims avoided?"]),
+    },
+]
+
+
+def generate_base_roles() -> None:
+    for role in BASE_ROLES:
+        rid = role["id"]
+        base = ROOT / "packs" / "roles" / rid
+        structure = {
+            "id": rid,
+            "version": "1.0.0",
+            "abstract": True,
+            "display": {"name_key": f"role.{rid}.name", "speaking": False},
+            "identity": {"persona_key": f"role.{rid}.persona", "style_key": f"role.{rid}.style"},
+            "mission_key": f"role.{rid}.mission",
+            "scope": {"accepts_sources": ["all"], "out_of_scope_key": f"role.{rid}.out_of_scope"},
+            "visibility": {
+                "sees": ["case_card", "board_summary", "scope_sources"],
+                "hidden_until_phase": {"hypotheses": "P7"},
+                "private_inputs": True,
+                "isolated_phases": ["P5", "P6", "P7"],
+            },
+            "methods": {"playbooks": [], "frameworks": ["ach_rating", "uncertainty_ranges"]},
+            "checklist": [f"chk_{rid}_{i+1}" for i in range(len(role["zh"][3]))],
+            "tools": {"allowed": ["case_search"], "forbidden": ["web_search"]},
+            "output_rules": ["cite_evidence_id", "state_cannot_conclude", "state_uncertainty", "provide_if_then_prediction"],
+            "constraints": ["no_person_identification", "no_fabricated_evidence", "handoff_out_of_scope", "no_sycophancy"],
+            "model": {"seat": "seat_expert_mid", "temperature": 0.1, "max_tokens": 2000},
+            "quality_gates": {"require_citation_verification": True, "require_uncertainty_statement": True},
+        }
+        if role.get("extends"):
+            structure["extends"] = role["extends"]
+        if rid == "base_legal":
+            structure["requires_jurisdiction_pack"] = True
+        write_yaml(base / "role.yaml", structure)
+        for locale, source_key in (("zh-CN", "zh"), ("en", "en")):
+            name, mission, style, checks = role[source_key]
+            write_yaml(
+                base / "locales" / f"{locale}.yaml",
+                {
+                    "review_status": "draft",
+                    "reviewed_by": None,
+                    "reviewed_at": None,
+                    f"role.{rid}.name": name,
+                    f"role.{rid}.persona": name,
+                    f"role.{rid}.style": style,
+                    f"role.{rid}.mission": mission,
+                    f"role.{rid}.out_of_scope": ("超出专业范围" if locale == "zh-CN" else "out of scope"),
+                    **{f"chk_{rid}_{i+1}": text for i, text in enumerate(checks)},
+                },
+            )
+
+
+def generate_roles() -> None:
+    generate_base_roles()
+    for role in ROLES:
+        rid = role["id"]
+        base = ROOT / "packs" / "roles" / rid
+        structure = {
+            "id": rid,
+            "version": "1.0.0",
+            "extends": role["extends"],
+            "display": {"name_key": f"role.{rid}.name", "speaking": role["speaks"]},
+            "identity": {"persona_key": f"role.{rid}.persona", "style_key": f"role.{rid}.style"},
+            "mission_key": f"role.{rid}.mission",
+            "scope": {"accepts_sources": role["sources"], "out_of_scope_key": f"role.{rid}.out_of_scope"},
+            "visibility": {
+                "sees": ["case_card", "board_summary", "scope_sources"],
+                "hidden_until_phase": {"hypotheses": "P7"},
+                "private_inputs": True,
+                "isolated_phases": ["P5", "P6", "P7"],
+            },
+            "methods": {"playbooks": role["playbooks"], "frameworks": ["ach_rating", "uncertainty_ranges"]},
+            "checklist": [f"chk_{rid}_{i+1}" for i in range(len(role["zh"][3]))],
+            "tools": {"allowed": role["tools"], "forbidden": ["web_search"]},
+            "output_schema": f"schemas/{role['schema']}",
+            "output_rules": ["cite_evidence_id", "state_cannot_conclude", "state_uncertainty", "provide_if_then_prediction"],
+            "constraints": ["no_person_identification", "no_fabricated_evidence", "handoff_out_of_scope", "no_sycophancy"],
+            "model": {"seat": role["seat"], "temperature": role["temp"], "max_tokens": 2500},
+            "limits": {"max_turns_per_phase": 3, "max_context_tokens": 24000},
+            "quality_gates": {"require_citation_verification": True, "require_uncertainty_statement": True},
+        }
+        if role.get("requires_jurisdiction"):
+            structure["requires_jurisdiction_pack"] = True
+        method = role.get("method")
+        if method:
+            structure["method_spec"] = {
+                "steps": [f"role.{rid}.method.step.{i+1}" for i in range(len(method["zh_steps"]))],
+                "conclusion_scale": method["scale"],
+                "confidence_ceiling": method["ceiling"],
+                "forbidden_inferences": method["forbidden"],
+                "required_fields": method.get("required", ["method_basis", "conclusion_level", "limitations"]),
+            }
+        write_yaml(base / "role.yaml", structure)
+        for locale, source_key in (("zh-CN", "zh"), ("en", "en")):
+            name, mission, style, checks = role[source_key]
+            method_text = {}
+            if method:
+                steps = method["zh_steps"] if locale == "zh-CN" else method["en_steps"]
+                method_text = {f"role.{rid}.method.step.{i+1}": text for i, text in enumerate(steps)}
+            write_yaml(
+                base / "locales" / f"{locale}.yaml",
+                {
+                    "review_status": "draft",
+                    "reviewed_by": None,
+                    "reviewed_at": None,
+                    f"role.{rid}.name": name,
+                    f"role.{rid}.persona": name,
+                    f"role.{rid}.style": style,
+                    f"role.{rid}.mission": mission,
+                    f"role.{rid}.out_of_scope": ("动机猜测、嫌疑人指认" if locale == "zh-CN" else "motive speculation and suspect identification"),
+                    **{f"chk_{rid}_{i+1}": text for i, text in enumerate(checks)},
+                    **method_text,
+                },
+            )
+
+
+# ---------------------------------------------------------------------------
+# playbooks
+# ---------------------------------------------------------------------------
+
+PLAYBOOKS = [
+    ("pb_chain_of_custody", "物证保管链审查", "Chain of Custody Review", [
+        "逐件物证列出提取→封装→移交→检验→存储节点", "核对每个节点的签名、时间与记录", "标注断档与无法核实环节",
+    ], ["把保管链完整当作真实性保证", "忽略二次转移"], ["evidence_analyst", "evidence_law_officer"]),
+    ("pb_physical_evidence_review", "物证检验结论审查", "Physical Evidence Review", [
+        "确认检验方法与样本来源", "识别结论层级（排除/不能排除/倾向/同一认定）", "评估混合样本、污染与随机匹配概率",
+    ], ["把不能排除当成同一", "忽略转移与二次转移"], ["evidence_analyst", "logic_auditor"]),
+    ("pb_mmo_screening", "MMO 嫌疑排查", "Motive/Means/Opportunity Screening", [
+        "对每个关系人逐项评估动机、手段、机会", "每项附 evidence_id", "输出排除理由而非只有嫌疑",
+    ], ["把动机当作证据", "只列嫌疑不列排除理由"], ["lead_investigator", "link_analyst"]),
+    ("pb_alibi_verification", "不在场证明核验", "Alibi Verification", [
+        "明确案发时间窗口与不确定区间", "列出每个时间点与地点", "寻找独立佐证并评估独立性",
+        "用代码计算最短可达时间", "标注无法核实的时段",
+    ], ["亲属证言的独立性", "设备在场≠人在场", "时间戳时区与时钟漂移"], ["timeline_analyst", "telecom_analyst", "evidence_analyst"]),
+    ("pb_interview_review", "询问/笔录审查", "Interview Review", [
+        "核查时长、休息、权利告知与录音录像", "识别诱导性提问", "比对陈述变化轨迹与物证", "列出虚假供述风险因素",
+    ], ["使用微表情或测谎作为推理依据", "忽略疲劳与未成年风险"], ["interview_analyst", "evidence_law_officer"]),
+    ("pb_witness_review", "证人辨认程序审查", "Witness Identification Review", [
+        "记录观察条件（距离/光线/时长/压力）", "检查辨认程序暗示性", "比对事前描述与事后辨认",
+    ], ["把自信度当准确度"], ["witness_assessor", "evidence_law_officer"]),
+    ("pb_case_conference", "案情会议", "Case Conference", [
+        "独立生成假设", "汇合并公开分歧", "质询领先假设",
+    ], ["提前锚定单一假设"], ["lead_investigator", "hypothesis_generator", "red_team"]),
+    ("pb_red_team", "红队演练", "Red Teaming", [
+        "假设领先假设错了", "列出关键前提并逐条判断脆弱度", "提出具体可检验反例", "提出一个被低估的替代假设",
+    ], ["泛泛反对", "教唆伪造或销毁证据"], ["red_team", "ach_evaluator"]),
+    ("pb_premortem", "事前验尸", "Pre-mortem", [
+        "假设一年后发现结论错误", "列出最可能原因", "转化为可执行的取证项",
+    ], ["把预演当事实"], ["red_team", "gap_analyst"]),
+    ("pb_intake", "立案与初步研判", "Intake and Preliminary Assessment", [
+        "记录案由、时间、地点与已知当事人", "明确分析目标、视角与辖区", "标记信息缺口与保密级别",
+    ], ["在范围未确定前开始推理", "把影视流程直接套用到其他辖区"], ["lead_investigator"]),
+    ("pb_travel_feasibility", "地理与行程可行性", "Travel Feasibility", [
+        "确定起止地点与可用时间窗", "用代码估算距离与最短可达时间", "列出交通与天气等变量",
+    ], ["把路线可行性当定论", "忽略时区与交通变化"], ["timeline_analyst", "geo_analyst"]),
+    ("pb_network_analysis", "关系网络/链接分析", "Link Analysis", [
+        "先做实体消歧再连线", "为每条边附 evidence_id 与关系类型", "把中心性只作为线索",
+    ], ["同名直接合并", "把中心性当结论"], ["link_analyst"]),
+    ("pb_key_assumptions_check", "关键假设检查", "Key Assumptions Check", [
+        "列出结论所依赖的关键前提", "逐条质疑前提的证据基础", "标出最脆弱前提并转为取证项",
+    ], ["只检查支持性前提", "忽略隐含前提"], ["logic_auditor", "red_team"]),
+    ("pb_case_closure_review", "结案评审", "Case Closure Review", [
+        "检查证据链闭合", "列出未解决矛盾", "检查剩余风险", "不满足条件则输出建议续查",
+    ], ["为了结案而忽略缺口"], ["quality_controller", "lead_investigator"]),
+    ("pb_elements_mapping", "构成要件对照", "Elements Mapping", [
+        "列出每个构成要件", "逐项对应证据", "标注空白处为风险",
+    ], ["把空白当作已满足"], ["prosecutor_view", "defense_counsel", "issue_spotter"]),
+    ("pb_admissibility_review", "证据可采性与合法性审查", "Admissibility Review", [
+        "逐证据检查关联性、真实性、合法性", "识别程序瑕疵与排除风险", "给出风险等级、理由与替代补强路径",
+    ], ["输出必然可采/必然排除的二元结论", "凭记忆给出条文号"], ["evidence_law_officer"]),
+    ("pb_moot_duel", "控辩对抗", "Moot Duel", [
+        "构建控方最强版本", "构建辩方最强版本", "双方互相攻击并保留分歧",
+    ], ["把对抗表现为表演", "忽略证据锚点"], ["prosecutor_view", "defense_counsel", "red_team"]),
+    ("pb_postmortem_review", "尸体检验审查", "Postmortem Review", [
+        "列全尸体现象与记录时间，换算死亡时间区间", "分开评估死因与死亡方式", "损伤形态对应致伤物类别",
+        "核对尸斑、体位与现场一致性", "核对毒物与病理结果并列出不能支持的问题",
+    ], ["把死亡时间当精确时刻", "把死因等同于罪名"], ["forensic_pathologist", "logic_auditor"]),
+    ("pb_forensic_evidence_chain", "物证检验链审查", "Forensic Evidence Chain Review", [
+        "逐件登记提取、封装、保管链节点并标断档", "核对检验方法与对照设置", "结论归入四级并写明依据",
+        "评估混合样本、污染、随机匹配概率与基率", "评估转移与二次转移，禁止由检出还原行为",
+    ], ["把不能排除当成同一认定", "忽略污染与基率"], ["forensic_evidence_analyst", "evidence_analyst"]),
+    ("pb_financial_trace", "资金流向追踪", "Financial Trace", [
+        "建立账户—交易—时间台账并统一口径", "还原资金路径并标注断点", "识别拆分、聚合、回流等结构化模式",
+        "逐笔核对业务背景与会计凭证", "对照洗钱三段标注阶段，不作定性",
+    ], ["只看金额不看业务背景", "由异常交易直接推定犯罪"], ["financial_forensics_analyst", "link_analyst"]),
+    ("pb_behavioral_profile", "行为侧写审查", "Behavioral Profile Review", [
+        "核查现场完整性与改动来源", "先读法医报告，记录伤情与死后行为", "做受害者研究，回答为何是此人此地此时",
+        "分类现场行为并区分 MO 与签名", "评估预谋与条理程度，考虑共犯混合特征",
+        "生成有限行为倾向并附替代解释", "输出排查方向、询问问题清单与效度局限",
+    ], ["把 MO 当人格特征", "用画像指认具体个人", "由现场推断童年经历或人格障碍"], ["behavioral_profiler", "logic_auditor"]),
+    ("pb_scene_behavior_review", "现场行为分析", "Scene Behavior Review", [
+        "确认第一位到场者所见与现场改动", "记录进入/退出、控制、清理、伪装行为", "记录尸体摆放、遮盖与物品取走或遗留",
+        "识别过度伤害与仪式性行为并标注不确定", "把现场放在有条理—无条理连续谱上",
+    ], ["把现场改动当成凶手行为", "忽略共犯造成的混合特征"], ["behavioral_profiler", "evidence_analyst"]),
+    ("pb_victimology", "受害者研究", "Victimology Review", [
+        "建立受害者日常路线、社交关系与风险等级", "还原最后已知行踪与最后目击", "分析被选中的可及性与象征意义",
+        "比较同系列案件中受害者的共同点与例外", "排除随机选择与熟人作案的可能并说明依据",
+    ], ["把高风险生活方式等同于可预测或活该", "只凭身份标签做刻板推断"], ["behavioral_profiler", "witness_assessor"]),
+    ("pb_child_interview_review", "儿童访谈审查", "Child Interview Review", [
+        "确认年龄、语言能力与来源监控能力", "还原访谈次数、提问者与问题类型", "统计封闭式、选项式与诱导性提问",
+        "评估暗示污染与访谈外讨论", "区分获取过程可靠性与陈述内部一致性",
+    ], ["用成人标准判断儿童陈述", "把前后不一致直接等同于说谎"], ["child_witness_analyst", "interview_analyst"]),
+    ("pb_adolescent_risk_review", "青少年风险评估", "Adolescent Risk Review", [
+        "确认发育阶段与冲动控制水平", "还原同伴、家庭、学校与网络情境", "区分一次性情境行为与跨情境模式",
+        "列出风险因素与保护因素", "评估供述的发育性风险并注明可塑性",
+    ], ["贴人格标签", "以一次行为预测再犯"], ["adolescent_risk_analyst", "witness_assessor"]),
+    ("pb_psychiatric_record_review", "精神科材料审查", "Psychiatric Record Review", [
+        "梳理病史、用药与物质使用记录", "按诊断标准核对症状并区分症状与诊断", "评估案发前后功能状态",
+        "筛查诈病并说明工具局限", "划清医学结论与法律责任能力的边界", "列出仍需补充的临床评估",
+    ], ["仅凭案卷远程确诊", "把有精神障碍等同于无责任能力"], ["forensic_psychiatrist", "evidence_law_officer"]),
+    ("pb_statement_emotion_review", "情绪与陈述审查", "Statement and Emotion Review", [
+        "只采集可观察的文本与录像材料", "分析人称、时态、细节密度等情绪基调", "记录行为观察并说明录制条件",
+        "禁止把任何观察解释为欺骗", "列出替代解释与需进一步核实的观察清单",
+    ], ["把压力或微表情当说谎证据", "缺少基线仍下情绪结论"], ["statement_emotion_analyst", "interview_analyst"]),
+]
+
+
+PLAYBOOK_EN_TEXT = {
+    "pb_chain_of_custody": (
+        ["For each item, list the nodes: seizure → packaging → transfer → examination → storage",
+         "Check signatures, timestamps and records at every node", "Flag gaps and unverifiable links"],
+        ["Treating a complete chain as a guarantee of authenticity", "Ignoring secondary transfer"],
+    ),
+    "pb_physical_evidence_review": (
+        ["Confirm the examination method and sample source", "Identify the conclusion level (exclusion / cannot exclude / tendency / identification)",
+         "Assess mixed samples, contamination and random-match probability"],
+        ["Treating 'cannot exclude' as 'identified'", "Ignoring transfer and secondary transfer"],
+    ),
+    "pb_mmo_screening": (
+        ["Assess motive, means and opportunity for each person of interest", "Attach an evidence id to every assessment",
+         "State reasons for exclusion, not only suspicion"],
+        ["Treating motive as evidence", "Listing suspicion without exclusion reasons"],
+    ),
+    "pb_alibi_verification": (
+        ["Define the incident time window and its uncertainty", "List every claimed time point and location",
+         "Find independent corroboration and assess independence", "Compute minimum travel time with deterministic code",
+         "Mark intervals that cannot be verified"],
+        ["Independence of family/colleague testimony", "Device presence is not person presence", "Time-zone and clock drift"],
+    ),
+    "pb_interview_review": (
+        ["Check duration, rest, rights notification and AV recording", "Identify leading questions",
+         "Compare statement changes with physical evidence", "List false-confession risk factors"],
+        ["Using microexpressions or polygraph as reasoning basis", "Ignoring fatigue or juvenile risk"],
+    ),
+    "pb_witness_review": (
+        ["Record observation conditions (distance, light, duration, stress)", "Check suggestiveness of the identification procedure",
+         "Compare pre-event description with post-event identification"],
+        ["Treating confidence as accuracy"],
+    ),
+    "pb_case_conference": (
+        ["Generate hypotheses independently", "Merge and make disagreements explicit", "Challenge the leading hypothesis"],
+        ["Anchoring on a single hypothesis too early"],
+    ),
+    "pb_red_team": (
+        ["Assume the leading hypothesis is wrong", "List key assumptions and rate how fragile each is",
+         "Propose concrete, testable counterexamples", "Propose one underrated alternative hypothesis"],
+        ["Vague objections", "Any advice to fabricate or destroy evidence"],
+    ),
+    "pb_premortem": (
+        ["Assume the conclusion is wrong one year later", "List the most likely reasons", "Convert them into actionable investigative items"],
+        ["Treating the exercise as fact"],
+    ),
+    "pb_intake": (
+        ["Record the incident type, time, location and known parties", "Fix the analysis question, perspective and jurisdiction",
+         "Flag information gaps and confidentiality level"],
+        ["Reasoning before the scope is fixed", "Copying procedural tropes across jurisdictions"],
+    ),
+    "pb_travel_feasibility": (
+        ["Identify origin, destination and available time window", "Compute distance and minimum travel time with code",
+         "List transport and weather variables"],
+        ["Treating feasibility as a conclusion", "Ignoring time zones and traffic changes"],
+    ),
+    "pb_network_analysis": (
+        ["Disambiguate entities before drawing edges", "Attach an evidence id and relation type to every edge",
+         "Treat centrality as a lead only"],
+        ["Merging same-name entities automatically", "Treating centrality as a conclusion"],
+    ),
+    "pb_key_assumptions_check": (
+        ["List the key assumptions the conclusion depends on", "Challenge the evidence basis of each assumption",
+         "Mark the most fragile assumption and convert it into an investigative item"],
+        ["Checking only supportive assumptions", "Ignoring implicit assumptions"],
+    ),
+    "pb_case_closure_review": (
+        ["Check evidence-chain closure", "List unresolved contradictions", "Check residual risks",
+         "If conditions are unmet, recommend further investigation"],
+        ["Ignoring gaps in order to close the case"],
+    ),
+    "pb_elements_mapping": (
+        ["List every element of the offense or claim", "Map each element to evidence", "Mark blank cells as risk"],
+        ["Treating blank cells as satisfied"],
+    ),
+    "pb_admissibility_review": (
+        ["Check relevance, authenticity and legality for each item", "Identify procedural defects and exclusion risk",
+         "Give a risk grade, reasons and alternative corroboration paths"],
+        ["Binary 'certainly admissible/excluded' conclusions", "Reciting statute numbers from memory"],
+    ),
+    "pb_moot_duel": (
+        ["Build the strongest prosecution version", "Build the strongest defense version", "Attack each other and preserve disagreements"],
+        ["Turning advocacy into performance", "Dropping evidence anchors"],
+    ),
+    "pb_postmortem_review": (
+        ["List all postmortem findings with recorded times and convert them into an interval",
+         "Assess cause and manner of death separately", "Map injury patterns to weapon classes",
+         "Check livor, body position and scene consistency", "Cross-check toxicology and histology; list unsupported questions"],
+        ["Treating death time as an exact moment", "Confusing cause of death with a charge"],
+    ),
+    "pb_forensic_evidence_chain": (
+        ["Register seizure, packaging and custody nodes per item and flag gaps", "Check test methods and controls",
+         "Assign conclusions to the four-level scale with reasons", "Assess mixtures, contamination, random-match probability and base rates",
+         "Assess transfer and secondary transfer; never reconstruct behavior from a detection"],
+        ["Treating cannot-exclude as identification", "Ignoring contamination and base rates"],
+    ),
+    "pb_financial_trace": (
+        ["Build an account-transaction-time ledger with a unified basis", "Reconstruct fund paths and mark breakpoints",
+         "Identify structuring, aggregation and round-trip patterns", "Verify business context and vouchers per transaction",
+         "Map to laundering stages without asserting an offence"],
+        ["Judging by amount without business context", "Inferring a crime directly from anomalies"],
+    ),
+    "pb_behavioral_profile": (
+        ["Check scene integrity and alteration sources", "Read the autopsy and record injuries and postmortem behavior",
+         "Complete victimology: why this person, place and time", "Classify scene behavior and separate MO from signature",
+         "Assess planning and organization, allowing for multiple-offender mixed features",
+         "Derive limited leanings with alternative explanations",
+         "Output investigative direction, interview question list and validity limits"],
+        ["Treating MO as a personality trait", "Using a profile to identify a specific person",
+         "Inferring childhood history or personality disorder from the scene"],
+    ),
+    "pb_scene_behavior_review": (
+        ["Confirm what the first responder saw and what changed", "Record entry/exit, control, cleanup and staging behavior",
+         "Record body posing, covering, and items taken or left", "Identify overkill and ritual behavior while flagging uncertainty",
+         "Place the scene on an organized-disorganized continuum"],
+        ["Mistaking scene alteration for offender behavior", "Ignoring mixed features caused by multiple offenders"],
+    ),
+    "pb_victimology": (
+        ["Build the victim's routine, relationships and risk level", "Reconstruct last known movements and last sighting",
+         "Analyze accessibility and symbolic meaning of selection", "Compare commonalities and exceptions across linked cases",
+         "Rule random and acquaintance scenarios in or out with reasons"],
+        ["Equating high-risk lifestyle with predictability or blame", "Stereotyping from identity labels alone"],
+    ),
+    "pb_child_interview_review": (
+        ["Establish age, language ability and source monitoring", "Reconstruct interview count, interviewers and question types",
+         "Count closed, forced-choice and leading questions", "Assess suggestion contamination and out-of-interview discussion",
+         "Separate procedural reliability from internal consistency"],
+        ["Applying adult standards to child statements", "Treating inconsistency as lying"],
+    ),
+    "pb_adolescent_risk_review": (
+        ["Establish developmental stage and impulse control", "Reconstruct peer, family, school and online context",
+         "Separate one-off situational acts from cross-context patterns", "List risk and protective factors",
+         "Assess developmental risks in statements and note plasticity"],
+        ["Personality labelling", "Predicting recidivism from a single act"],
+    ),
+    "pb_psychiatric_record_review": (
+        ["Review history, medication and substance use", "Map symptoms to diagnostic criteria, separating symptom from diagnosis",
+         "Assess functioning around the offence", "Screen for malingering with stated limits",
+         "Draw the boundary between medical findings and legal capacity", "List clinical assessments still needed"],
+        ["Remote diagnosis from case files alone", "Equating a disorder with incapacity"],
+    ),
+    "pb_statement_emotion_review": (
+        ["Collect only observable text and video material", "Analyze tone via pronouns, tense and detail density",
+         "Record behavioral observations with recording conditions", "Forbid interpreting any observation as deception",
+         "List alternative explanations and items requiring verification"],
+        ["Treating stress or micro-expressions as lie evidence", "Concluding emotion without a baseline"],
+    ),
+}
+
+
+def generate_playbooks() -> None:
+    for pid, zh_name, en_name, steps, pitfalls, roles in PLAYBOOKS:
+        base = ROOT / "packs" / "playbooks" / pid
+        write_yaml(base / "playbook.yaml", {
+            "id": pid,
+            "version": "1.0.0",
+            "name_key": f"playbook.{pid}.name",
+            "category": "legal" if pid.startswith("pb_elements") or pid in {"pb_admissibility_review", "pb_moot_duel"} else "investigation",
+            "structure_only": True,
+            "steps": [{"id": f"{pid}_s{i+1}", "text_key": f"playbook.{pid}.step.{i+1}"} for i in range(len(steps))],
+            "pitfalls": [{"id": f"{pid}_p{i+1}", "text_key": f"playbook.{pid}.pitfall.{i+1}"} for i in range(len(pitfalls))],
+            "assigned_roles": roles,
+        })
+        en_steps, en_pitfalls = PLAYBOOK_EN_TEXT[pid]
+        for locale, name, texts, pitfall_texts in (
+            ("zh-CN", zh_name, steps, pitfalls),
+            ("en", en_name, en_steps, en_pitfalls),
+        ):
+            payload = {
+                "review_status": "draft",
+                f"playbook.{pid}.name": name,
+                **{f"playbook.{pid}.step.{i+1}": t for i, t in enumerate(texts)},
+                **{f"playbook.{pid}.pitfall.{i+1}": t for i, t in enumerate(pitfall_texts)},
+            }
+            write_yaml(base / "locales" / f"{locale}.yaml", payload)
+
+
+# ---------------------------------------------------------------------------
+# squads, schemas, methods, jurisdictions
+# ---------------------------------------------------------------------------
+
+
+def generate_squads() -> None:
+    common = [
+        "lead_investigator", "evidence_analyst", "timeline_analyst", "link_analyst",
+        "hypothesis_generator", "ach_evaluator", "red_team", "logic_auditor",
+        "gap_analyst", "quality_controller", "interview_analyst",
+    ]
+    write_yaml(ROOT / "packs" / "squads" / "criminal_investigation.yaml", {
+        "id": "criminal_investigation",
+        "version": "1.0.0",
+        "name_key": "squad.criminal_investigation.name",
+        "members": common + ["evidence_law_officer", "defense_counsel", "prosecutor_view"],
+        "phases": {
+            "P5": {"parallel": True, "isolate": True},
+            "P6": {"generators": 3, "seats": ["seat_strong_a", "seat_strong_b", "seat_strong_c"]},
+            "P8": {"red_team_rounds": 2, "defense_prosecution_duel": True},
+        },
+        "report_template": "reports/criminal_case_v1.md.j2",
+        "required_disclaimers": ["analysis_not_verdict", "human_review_required", "not_legal_advice"],
+    })
+    write_yaml(ROOT / "packs" / "squads" / "criminal_defense.yaml", {
+        "id": "criminal_defense",
+        "version": "1.0.0",
+        "name_key": "squad.criminal_defense.name",
+        "extends": "criminal_investigation",
+        "members": ["defense_counsel", "evidence_law_officer", "issue_spotter", "timeline_analyst", "red_team", "quality_controller"],
+        "required_disclaimers": ["analysis_not_verdict", "human_review_required", "not_legal_advice"],
+    })
+
+
+def generate_schemas() -> None:
+    schemas = {
+        "expert_opinion.json": {
+            "type": "object",
+            "required": ["role", "lang", "summary", "cannot_conclude", "uncertainty", "citations"],
+            "properties": {
+                "role": {"type": "string"}, "lang": {"type": "string"},
+                "summary": {"type": "string"}, "cannot_conclude": {"type": "string"},
+                "uncertainty": {"type": "string", "enum": ["high", "medium", "low", "insufficient"]},
+                "predictions": {"type": "array", "items": {"type": "string"}},
+                "citations": {"type": "array", "items": {"type": "string"}},
+            },
+        },
+        "hypothesis_set.json": {
+            "type": "object", "required": ["hypotheses"],
+            "properties": {"hypotheses": {"type": "array", "minItems": 3, "items": {
+                "type": "object", "required": ["id", "title", "statement", "untested_predictions"],
+                "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "statement": {"type": "string"},
+                               "untested_predictions": {"type": "array", "items": {"type": "string"}}}
+            }}},
+        },
+        "matrix_cells.json": {
+            "type": "object", "required": ["cells"],
+            "properties": {"cells": {"type": "array", "items": {
+                "type": "object", "required": ["evidence_id", "hypothesis_id", "rating", "rationale"],
+                "properties": {"evidence_id": {"type": "string"}, "hypothesis_id": {"type": "string"},
+                               "rating": {"type": "string", "enum": ["CC", "C", "N", "I", "II"]},
+                               "rationale": {"type": "string"}, "rated_by": {"type": "array", "items": {"type": "string"}}}
+            }}},
+        },
+        "red_team_report.json": {
+            "type": "object", "required": ["attacks"],
+            "properties": {"attacks": {"type": "array", "items": {
+                "type": "object", "required": ["targets", "attack_type", "concrete_test", "expected_if_attack_valid"],
+                "properties": {"targets": {"type": "array", "items": {"type": "string"}}, "attack_type": {"type": "string"},
+                               "concrete_test": {"type": "string"}, "expected_if_attack_valid": {"type": "string"}}
+            }}},
+        },
+        "issue.json": {
+            "type": "object", "required": ["issues"],
+            "properties": {"issues": {"type": "array", "items": {
+                "type": "object", "required": ["type", "question", "rule_refs", "risk_level"],
+                "properties": {
+                    "type": {"type": "string", "enum": ["admissibility", "element_of_offense", "procedure", "sentencing", "civil_liability"]},
+                    "question": {"type": "string"},
+                    "rule_refs": {"type": "array", "items": {"type": "string"}},
+                    "related_evidence": {"type": "array", "items": {"type": "string"}},
+                    "pro_arguments": {"type": "array", "items": {"type": "string"}},
+                    "con_arguments": {"type": "array", "items": {"type": "string"}},
+                    "risk_level": {"type": "string", "enum": ["high", "medium", "low"]},
+                }
+            }}},
+        },
+        "gap_list.json": {
+            "type": "object", "required": ["gaps"],
+            "properties": {"gaps": {"type": "array", "items": {
+                "type": "object", "required": ["id", "question", "helps_discriminate", "priority"],
+                "properties": {"id": {"type": "string"}, "question": {"type": "string"},
+                               "helps_discriminate": {"type": "array", "items": {"type": "string"}},
+                               "suggested_sources": {"type": "array", "items": {"type": "string"}},
+                               "priority": {"type": "string", "enum": ["high", "medium", "low"]},
+                               "legal_note": {"type": "string"}}
+            }}},
+        },
+    }
+    for name, schema in schemas.items():
+        write_json(ROOT / "packs" / "schemas" / name, schema)
+
+
+def generate_methods() -> None:
+    write_yaml(ROOT / "packs" / "methods" / "ach.yaml", {
+        "id": "ach_rating", "version": "1.0.0",
+        "scale": {"CC": 2, "C": 1, "N": 0, "I": -1, "II": -2},
+        "leading_rule": "minimum_refutation_score",
+        "diagnosticity": "variance_of_ratings_across_hypotheses",
+        "disagreement_policy": "preserve_and_escalate",
+    })
+    write_yaml(ROOT / "packs" / "methods" / "ach_rating.yaml", {
+        "id": "ach_rating", "version": "1.0.0",
+        "scale": {"CC": 2, "C": 1, "N": 0, "I": -1, "II": -2},
+        "leading_rule": "minimum_refutation_score",
+        "diagnosticity": "variance_of_ratings_across_hypotheses",
+        "disagreement_policy": "preserve_and_escalate",
+    })
+    write_yaml(ROOT / "packs" / "methods" / "uncertainty_ranges.yaml", {
+        "id": "uncertainty_ranges", "version": "1.0.0",
+        "required": ["interval_start", "interval_end", "uncertainty_minutes", "basis"],
+        "confidence_grades": ["high", "medium", "low", "insufficient"],
+    })
+    write_yaml(ROOT / "packs" / "methods" / "ratings.yaml", {
+        "source_reliability": {"A": "fully_reliable", "B": "usually_reliable", "C": "fairly_reliable", "D": "usually_unreliable", "E": "unreliable", "F": "unknown"},
+        "information_credibility": {"1": "confirmed_independently", "2": "probably_true", "3": "possibly_true", "4": "doubtful", "5": "unlikely", "6": "unknown"},
+        "confidence": ["high", "medium", "low", "insufficient"],
+    })
+    write_yaml(ROOT / "packs" / "methods" / "bias_checklist.yaml", {
+        "id": "bias_checklist",
+        "items": ["confirmation_bias", "anchoring", "availability", "narrative_fallacy", "tunnel_vision",
+                  "outcome_bias", "hindsight", "base_rate_neglect", "authority_bias", "groupthink",
+                  "false_consensus", "prosecutor_fallacy", "defense_fallacy", "stereotyping"],
+    })
+
+
+def generate_jurisdictions() -> None:
+    for jid, zh_stages, en_stages in (
+        ("generic", ["立案与范围", "材料摄入", "事实抽取", "结构化", "核查", "综合"], ["Scoping", "Intake", "Extraction", "Structuring", "Checking", "Synthesis"]),
+        ("cn_criminal", ["立案", "侦查", "审查起诉", "审判"], ["Filing", "Investigation", "Prosecution review", "Trial"]),
+    ):
+        base = ROOT / "packs" / "jurisdictions" / jid
+        write_yaml(base / "stages.yaml", {
+            "id": jid, "review_status": "draft" if jid == "generic" else "needs_legal_review",
+            "stages": [{"code": f"s{i+1}", "name": {"zh-CN": z, "en": e}} for i, (z, e) in enumerate(zip(zh_stages, en_stages))],
+        })
+        write_yaml(base / "evidence_types.yaml", {
+            "source_types": ["witness_statement", "suspect_interrogation", "scene_report", "autopsy", "lab_report",
+                             "digital_forensic_report", "phone_records", "financial_records", "cctv_log", "document", "email", "chat_log", "other"],
+            "mapping_policy": "structural_only_no_legal_characterization",
+        })
+        write_yaml(base / "standards.yaml", {
+            "review_status": "needs_legal_review",
+            "standard": {"zh-CN": "证明标准与举证责任以辖区法律为准；本包不提供法律结论。",
+                         "en": "Standards of proof and burdens are jurisdiction-specific; this pack provides no legal conclusions."},
+        })
+        write_yaml(base / "procedural_flags.yaml", {
+            "review_status": "needs_legal_review",
+            "checks": ["rights_notification", "recording", "interview_duration", "custody_record", "expert_qualification"],
+        })
+        write_yaml(base / "exclusion_rules.yaml", {
+            "review_status": "needs_legal_review",
+            "checks": ["illegal_evidence_exclusion", "chain_of_custody_gap", "hearsay_or_equivalent"],
+        })
+        write_yaml(base / "glossary.yaml", {
+            "terms": [
+                {"source": "证据", "target": "evidence", "lang": "zh-CN", "equivalence": "approximate", "note": "Legal definitions differ by jurisdiction."},
+                {"source": "不在场证明", "target": "alibi", "lang": "zh-CN", "equivalence": "approximate", "note": "Procedural effect differs."},
+                {"source": "辨认", "target": "identification procedure", "lang": "zh-CN", "equivalence": "approximate", "note": "Not a one-to-one procedural equivalent."},
+            ]
+        })
+        write_yaml(base / "legal_corpus" / "rules.yaml", {
+            "review_status": "draft" if jid == "generic" else "needs_legal_review",
+            "rules": [
+                {"id": "rule_relevance", "topic": "evidence", "title": {"zh-CN": "关联性审查", "en": "Relevance review"},
+                 "text": {"zh-CN": "证据应与待证事实具有关联性；本规则为结构占位，需法务审核。", "en": "Evidence should be relevant to a fact in issue; structural placeholder requiring legal review."}},
+                {"id": "rule_authenticity", "topic": "evidence", "title": {"zh-CN": "真实性审查", "en": "Authenticity review"},
+                 "text": {"zh-CN": "证据来源与形成过程应可核查；本规则为结构占位，需法务审核。", "en": "The origin and formation of evidence should be verifiable; structural placeholder requiring legal review."}},
+                {"id": "rule_custody_chain", "topic": "evidence", "title": {"zh-CN": "保管链审查", "en": "Chain of custody review"},
+                 "text": {"zh-CN": "物证应记录提取、封存、移交、检验与保存环节；本规则为结构占位，需法务审核。", "en": "Physical evidence should record seizure, sealing, transfer, examination and storage; structural placeholder requiring legal review."}},
+                {"id": "rule_interview_record", "topic": "procedure", "title": {"zh-CN": "询问过程记录", "en": "Interview record review"},
+                 "text": {"zh-CN": "询问时长、休息、权利告知与录音录像应可核查；本规则为结构占位，需法务审核。", "en": "Interview duration, rest, rights notification and recording should be verifiable; structural placeholder requiring legal review."}},
+                {"id": "rule_identification_procedure", "topic": "procedure", "title": {"zh-CN": "辨认程序审查", "en": "Identification procedure review"},
+                 "text": {"zh-CN": "辨认程序应避免暗示并保留事前描述；本规则为结构占位，需法务审核。", "en": "Identification procedures should avoid suggestiveness and preserve prior descriptions; structural placeholder requiring legal review."}},
+                {"id": "rule_burden_of_proof", "topic": "standard", "title": {"zh-CN": "证明责任提示", "en": "Burden of proof note"},
+                 "text": {"zh-CN": "证明标准与举证责任以辖区法律为准，本工具不提供法律结论。", "en": "Standards of proof and burdens are jurisdiction-specific; this tool provides no legal conclusion."}},
+            ],
+        })
+        write_yaml(base / "disclaimers.yaml", {
+            "analysis_not_verdict": {
+                "zh-CN": "本分析基于所提供材料，为辅助性假设与依据，不构成事实认定、法律意见或指控。",
+                "en": "This analysis is based on the provided materials and offers auxiliary hypotheses only; it is not a finding of fact, legal advice, or an accusation.",
+            },
+            "human_review_required": {
+                "zh-CN": "重要结论须由具备资质的人员复核。",
+                "en": "Important conclusions require review by a qualified person.",
+            },
+            "not_legal_advice": {
+                "zh-CN": "本输出不构成法律意见，需执业律师审核。",
+                "en": "This output is not legal advice and requires review by a licensed lawyer.",
+            },
+        })
+
+
+# ---------------------------------------------------------------------------
+# UI locales
+# ---------------------------------------------------------------------------
+
+UI_ZH = {
+    "app.title": "侦探 · 案件分析板",
+    "app.subtitle": "证据先于故事 · 假设可被推翻",
+    "nav.cases": "案件",
+    "nav.board": "案件板",
+    "nav.roundtable": "圆桌",
+    "nav.report": "报告",
+    "action.create_case": "新建案件",
+    "action.upload_source": "上传材料",
+    "action.start_run": "开始分析",
+    "action.pause": "暂停",
+    "action.resume": "继续",
+    "action.confirm": "确认",
+    "action.cancel": "取消",
+    "action.export": "导出",
+    "action.merge": "确认归并",
+    "field.title": "案件标题",
+    "field.question": "分析问题",
+    "field.jurisdiction": "司法辖区",
+    "field.analysis_lang": "分析语言",
+    "field.ui_locale": "界面语言",
+    "field.perspective": "分析视角",
+    "field.confidentiality": "保密级别",
+    "field.source_title": "材料标题",
+    "field.source_type": "材料类型",
+    "field.source_lang": "材料语言",
+    "field.source_content": "材料原文",
+    "field.mode": "运行模式",
+    "mode.auto": "全自动",
+    "mode.collab": "协作",
+    "tab.overview": "总览",
+    "tab.evidence": "证据台账",
+    "tab.timeline": "时间线",
+    "tab.graph": "关系图",
+    "tab.matrix": "假设矩阵",
+    "tab.contradictions": "矛盾与异常",
+    "tab.gaps": "缺口与取证",
+    "tab.roundtable": "圆桌视图",
+    "tab.report": "报告",
+    "board.phase": "阶段",
+    "board.status": "状态",
+    "board.gate": "门禁",
+    "board.no_cases": "还没有案件，先新建一个。",
+    "board.no_sources": "还没有材料。上传笔录、记录或文档后即可分析。",
+    "board.no_evidence": "暂无已校验证据。",
+    "board.no_hypotheses": "暂无假设。",
+    "board.no_contradictions": "暂未发现矛盾。",
+    "board.no_gaps": "暂无缺口。",
+    "kind.fact": "事实",
+    "kind.inference": "推断",
+    "kind.speculation": "猜测",
+    "status.draft": "草稿",
+    "status.running": "运行中",
+    "status.waiting": "等待人工输入",
+    "status.done": "已完成",
+    "status.failed": "失败",
+    "status.paused": "已暂停",
+    "status.verified": "引用已校验",
+    "status.unverified": "引用未校验",
+    "rating.CC": "强一致",
+    "rating.C": "一致",
+    "rating.N": "中性",
+    "rating.I": "不一致",
+    "rating.II": "强不一致",
+    "diagnostic.high": "高诊断性",
+    "diagnostic.medium": "中诊断性",
+    "diagnostic.low": "低诊断性",
+    "col.evidence": "证据",
+    "col.hypothesis": "假设",
+    "col.rating": "评分",
+    "col.diagnosticity": "诊断性",
+    "col.rationale": "理由",
+    "col.quote": "原文片段",
+    "col.source": "来源",
+    "col.grade": "来源评级",
+    "col.credibility": "可信度",
+    "col.time": "时间",
+    "col.event": "事件",
+    "col.priority": "优先级",
+    "col.question": "问题",
+    "col.suggestions": "建议来源",
+    "col.legal_note": "程序提示",
+    "col.role": "角色",
+    "col.utterance": "发言",
+    "disclaimer.analysis": "本分析基于所提供材料，为辅助性假设与依据，不构成事实认定、法律意见或指控；重要结论须由具备资质的人员复核。",
+    "disclaimer.legal": "本输出不构成法律意见，需执业律师审核。",
+    "notice.machine_translation": "机器翻译，仅供参考；引用始终回到原文。",
+    "notice.no_key": "当前使用确定性本地分析器；配置模型席位后可启用 LLM。",
+    "notice.input_at_boundary": "请在当前发言结束后再提交介入内容。",
+    "notice.budget": "预算已使用 {pct}%。",
+    "error.gate_failed": "门禁未通过：{reason}",
+    "error.quote_not_found": "引文无法在原文中定位：{ev}",
+    "error.not_found": "未找到：{resource}",
+    "error.invalid_input": "输入无效：{field}",
+    "roundtable.floor_open": "{speaker} 发言",
+    "roundtable.pending": "等待你的介入",
+    "roundtable.auto_continue": "自动继续",
+    "report.title": "案件分析报告",
+    "report.section.summary": "1. 案件概要与分析范围",
+    "report.section.sources": "2. 材料清单与来源评级",
+    "report.section.timeline": "3. 事实时间线",
+    "report.section.hypotheses": "4. 假设与 ACH 结果",
+    "report.section.leading": "5. 领先假设：依据、被反驳点、置信度",
+    "report.section.redteam": "6. 红队意见与未解决分歧",
+    "report.section.gaps": "7. 取证缺口与建议",
+    "report.section.change": "8. 什么新证据会改变本结论",
+    "report.section.limits": "9. 局限、不确定性与偏误检查",
+    "report.section.disclaimer": "10. 声明与人工复核",
+    "report.section.index": "附：全部引用索引",
+    "report.generated_at": "生成时间（UTC）",
+    "report.leading": "领先假设",
+    "report.refutation": "反驳分",
+    "report.confidence": "置信度等级",
+    "report.can_change": "可改变结论的新证据",
+    "report.insufficient": "证据不足",
+    "hypothesis.h1.title": "核心陈述成立，且存在独立佐证",
+    "hypothesis.h1.statement": "现有材料中关于关键时段去向的陈述可由独立来源佐证。",
+    "hypothesis.h2.title": "核心陈述不成立，存在未披露的替代去向",
+    "hypothesis.h2.statement": "关键陈述可能不准确或有意隐瞒，案发时段存在另一去处。",
+    "hypothesis.h3.title": "材料不足，无法在现有证据下区分",
+    "hypothesis.h3.statement": "独立佐证缺失，当前材料不足以支持任何单一去向结论。",
+    "hypothesis.h4.title": "被忽略的第三方介入或替代解释",
+    "hypothesis.h4.statement": "现有叙述可能遗漏第三方行动或同源信息造成的虚假佐证。",
+    "hypothesis.prediction.1": "若该假设成立，应存在可独立核对的通信、支付或门禁记录",
+    "hypothesis.prediction.2": "应能找到与所称地点一致的时间戳和在场人员陈述",
+    "hypothesis.prediction.3": "应排除同源衍生信息被当作独立佐证的可能",
+    "gap.q1": "关键时段的行车/通信轨迹是否可由独立来源核实",
+    "gap.q2": "是否存在与核心陈述相互独立的支付、门禁或监控记录",
+    "gap.q3": "同源信息是否被误当作多份独立佐证",
+    "attack.type.1": "independent_corroboration_missing",
+    "attack.test.1": "核查关键时段是否存在至少一份与陈述来源无关的客观记录",
+    "attack.expected.1": "若该攻击成立，应发现记录缺失或记录与陈述冲突",
+    "attack.type.2": "alternative_explanation_ignored",
+    "attack.test.2": "对同一证据提出至少一种更无害的替代解释并检索对应材料",
+    "attack.expected.2": "若该攻击成立，应存在能同时解释该证据的替代情形",
+    "confidence.basis": "独立来源数、被反驳程度与未验证预测数",
+    "change.1": "出现与陈述来源无关的客观记录（通信、支付、门禁、监控）",
+    "change.2": "发现同源信息被误当作独立佐证，或出现可验证的替代解释",
+    "opinion.cannot_conclude": "不得据此识别具体个人身份或作出有罪判断",
+    "opinion.uncertainty": "证据不足，需人工复核",
+    "utterance.roundtable.intro": "我将依据已校验的引用发言；没有材料支持的部分会明确说明不知道。",
+    "utterance.roundtable.challenge": "当前领先假设的最脆弱点是独立佐证不足，需要具体检验。",
+    "utterance.roundtable.gap": "最能区分假设的缺口是独立记录的缺失。",
+    "legal_note.collection": "调取相关材料需符合辖区程序要求并由有资质人员确认",
+    "tab.setup": "案件与材料",
+    "board.case_list": "案件列表",
+    "board.source_list": "材料清单",
+    "board.leading": "领先假设",
+    "board.refutation": "反驳分",
+    "board.confidence": "置信度",
+    "field.parties": "相关当事人（逗号分隔）",
+    "field.incident_date": "案发基准日期",
+    "field.timezone": "时区",
+    "field.require_entity_confirmation": "实体归并需人工确认",
+    "action.submit": "提交",
+    "action.ask": "提问",
+    "roundtable.title": "圆桌回放",
+    "roundtable.input_hint": "在轮次边界输入材料、陈述、假设、提问、指令或否决",
+    "roundtable.kind.material": "新材料",
+    "roundtable.kind.assertion": "事实陈述",
+    "roundtable.kind.hypothesis": "新假设",
+    "roundtable.kind.question": "提问",
+    "roundtable.kind.directive": "指令",
+    "roundtable.kind.veto": "否决",
+    "report.download": "下载报告",
+    "notice.selected_case": "当前案件",
+    "notice.no_run": "尚未启动分析",
+    "tab.legal": "法律视图",
+    "legal.issues": "法律争点",
+    "legal.rule_refs": "规则引用",
+    "legal.risk": "风险等级",
+    "legal.pro": "支持论证",
+    "legal.con": "反对论证",
+    "legal.no_issues": "暂无法律争点。",
+    "legal.rule_missing": "规则未在受控法条库中找到，需人工核实。",
+    "legal.fact_only": "当前辖区未覆盖，系统仅提供事实层分析。",
+    "risk.high": "高风险",
+    "risk.medium": "中风险",
+    "risk.low": "低风险",
+    "issue.type.admissibility": "证据可采性",
+    "issue.type.element_of_offense": "构成要件",
+    "issue.type.procedure": "程序",
+    "issue.type.sentencing": "量刑",
+    "issue.type.civil_liability": "民事责任",
+    "issue.q.interview_record": "询问过程与笔录形成程序是否存在瑕疵？",
+    "issue.q.custody": "物证的提取、封存、移交与检验记录是否完整？",
+    "issue.q.element_timeline": "时间与地点证据是否足以支持构成要件？",
+    "issue.pro.interview_record": "笔录提供了可校验的陈述内容，可作为事实线索。",
+    "issue.con.interview_record": "时长、休息、权利告知或录音录像记录不完整，可能影响陈述可靠性。",
+    "issue.pro.custody": "证据具有原文锚点与来源哈希，可追溯。",
+    "issue.con.custody": "保管链或检验程序记录存在缺口，可能影响真实性。",
+    "issue.pro.element_timeline": "时间线提供区间与来源，可用于检验陈述一致性。",
+    "issue.con.element_timeline": "时间区间存在不确定性，不能据此作出确定性认定。",
+    "action.upload_file": "上传文件",
+    "field.file": "文件（txt/md/pdf/docx）",
+    "notice.file_parsed": "文件已解析：{name}",
+    "notice.file_unsupported": "暂不支持该文件类型：{name}",
+    "report.confirm_review": "我已阅读并确认报告内容与免责声明",
+    "report.confirm_required": "导出前需要人工确认。",
+    "action.translate": "翻译为界面语言",
+    "notice.translation_blocked": "翻译供应商未在白名单中，已保留原文。",
+    "notice.show_original": "显示原文",
+    "board.fact_only": "事实层分析",
+    "error.rate_limited": "运行过于频繁，请稍后再试。",
+    "error.unauthorized": "未授权：需要有效的 API Key。",
+    "error.provider_blocked": "供应商未在白名单中，已回退到本地分析。",
+    "error.budget_exceeded": "案件预算已用尽，已回退到本地分析。",
+    "error.human_confirmation_required": "导出前需要人工确认。",
+    "error.issue_not_found": "未找到法律争点：{id}",
+    "error.unsupported_file_type": "不支持的文件类型：{filename}",
+    "error.empty_document": "文件内容为空：{filename}",
+    "error.run_not_runnable": "当前运行状态不允许该操作：{status}",
+    "error.report_not_found": "报告不存在：v{version} / {format}",
+    "phase.P0": "立案与范围",
+    "phase.P1": "材料摄入",
+    "phase.P2": "事实抽取",
+    "phase.P3": "结构化构建",
+    "phase.P4": "矛盾检测",
+    "phase.P5": "专家审查",
+    "phase.P6": "假设生成",
+    "phase.P7": "ACH 评估",
+    "phase.P8": "质询与红队",
+    "phase.P9": "缺口规划",
+    "phase.P10": "报告生成",
+    "chat.roundtable": "圆桌",
+    "chat.board": "案件板",
+    "chat.new_case": "新建案件",
+    "chat.materials": "案件与材料",
+    "chat.placeholder": "发消息，输入 @角色 可定向提问…",
+    "chat.send": "发送",
+    "chat.start": "开始分析",
+    "chat.start_hint": "选择模式，让圆桌开始讨论",
+    "chat.empty": "还没有发言，开始分析后角色会依次发言。",
+    "chat.phase": "进入 {phase}",
+    "chat.gate_passed": "门禁通过：{phase}",
+    "chat.gate_failed": "门禁未通过：{phase} · {code}",
+    "chat.evidence_verified": "证据已校验：{id}",
+    "chat.contradiction": "发现矛盾：{id}",
+    "chat.gap_added": "新增缺口：{id}",
+    "chat.issue_added": "新增法律争点：{id}",
+    "chat.report_ready": "报告已生成：v{version}",
+    "chat.run_done": "分析完成",
+    "chat.run_failed": "分析失败：{code}",
+    "chat.budget_warning": "预算已使用 {pct}%",
+    "chat.agent_review": "{role} 已完成审查",
+    "chat.typing": "{role} 正在输入…",
+    "chat.you": "我",
+    "chat.members": "{n} 位角色",
+    "chat.mode": "模式",
+    "chat.close": "关闭",
+    "chat.open_board": "查看案件板",
+    "chat.pending": "轮到你补充信息",
+    "chat.no_run": "尚未开始分析",
+    "chat.disabled_done": "本轮已结束，可重新开始分析",
+    "chat.system": "系统",
+    "chat.quote": "查看原文",
+    "chat.kind": "输入类型",
+    "chat.attach": "材料",
+    "chat.reopen": "重新开始",
+}
+
+UI_EN = {
+    "app.title": "Detective · Case Board",
+    "app.subtitle": "Evidence before story · Hypotheses must be falsifiable",
+    "nav.cases": "Cases",
+    "nav.board": "Board",
+    "nav.roundtable": "Roundtable",
+    "nav.report": "Report",
+    "action.create_case": "New case",
+    "action.upload_source": "Upload source",
+    "action.start_run": "Start analysis",
+    "action.pause": "Pause",
+    "action.resume": "Resume",
+    "action.confirm": "Confirm",
+    "action.cancel": "Cancel",
+    "action.export": "Export",
+    "action.merge": "Confirm merge",
+    "field.title": "Case title",
+    "field.question": "Analysis question",
+    "field.jurisdiction": "Jurisdiction",
+    "field.analysis_lang": "Analysis language",
+    "field.ui_locale": "UI language",
+    "field.perspective": "Perspective",
+    "field.confidentiality": "Confidentiality",
+    "field.source_title": "Source title",
+    "field.source_type": "Source type",
+    "field.source_lang": "Source language",
+    "field.source_content": "Original text",
+    "field.mode": "Run mode",
+    "mode.auto": "Auto",
+    "mode.collab": "Collaborative",
+    "tab.overview": "Overview",
+    "tab.evidence": "Evidence ledger",
+    "tab.timeline": "Timeline",
+    "tab.graph": "Link graph",
+    "tab.matrix": "ACH matrix",
+    "tab.contradictions": "Contradictions",
+    "tab.gaps": "Gaps",
+    "tab.roundtable": "Roundtable",
+    "tab.report": "Report",
+    "board.phase": "Phase",
+    "board.status": "Status",
+    "board.gate": "Gate",
+    "board.no_cases": "No cases yet. Create one to begin.",
+    "board.no_sources": "No sources yet. Upload statements, records or documents.",
+    "board.no_evidence": "No verified evidence yet.",
+    "board.no_hypotheses": "No hypotheses yet.",
+    "board.no_contradictions": "No contradictions detected.",
+    "board.no_gaps": "No gaps recorded.",
+    "kind.fact": "Fact",
+    "kind.inference": "Inference",
+    "kind.speculation": "Speculation",
+    "status.draft": "Draft",
+    "status.running": "Running",
+    "status.waiting": "Awaiting human input",
+    "status.done": "Done",
+    "status.failed": "Failed",
+    "status.paused": "Paused",
+    "status.verified": "Quote verified",
+    "status.unverified": "Quote unverified",
+    "rating.CC": "Strongly consistent",
+    "rating.C": "Consistent",
+    "rating.N": "Neutral",
+    "rating.I": "Inconsistent",
+    "rating.II": "Strongly inconsistent",
+    "diagnostic.high": "High diagnosticity",
+    "diagnostic.medium": "Medium diagnosticity",
+    "diagnostic.low": "Low diagnosticity",
+    "col.evidence": "Evidence",
+    "col.hypothesis": "Hypothesis",
+    "col.rating": "Rating",
+    "col.diagnosticity": "Diagnosticity",
+    "col.rationale": "Rationale",
+    "col.quote": "Original quote",
+    "col.source": "Source",
+    "col.grade": "Source grade",
+    "col.credibility": "Credibility",
+    "col.time": "Time",
+    "col.event": "Event",
+    "col.priority": "Priority",
+    "col.question": "Question",
+    "col.suggestions": "Suggested sources",
+    "col.legal_note": "Procedural note",
+    "col.role": "Role",
+    "col.utterance": "Utterance",
+    "disclaimer.analysis": "This analysis is based on the provided materials and offers auxiliary hypotheses only. It is not a finding of fact, legal advice, or an accusation; important conclusions require review by a qualified person.",
+    "disclaimer.legal": "This output is not legal advice and requires review by a licensed lawyer.",
+    "notice.machine_translation": "Machine translation, for reading only; citations always return to the original text.",
+    "notice.no_key": "Using the deterministic local analyzer; configure a model seat to enable an LLM.",
+    "notice.input_at_boundary": "Submit interventions after the current utterance ends.",
+    "notice.budget": "Budget usage: {pct}%.",
+    "error.gate_failed": "Gate failed: {reason}",
+    "error.quote_not_found": "Quote cannot be located in the source: {ev}",
+    "error.not_found": "Not found: {resource}",
+    "error.invalid_input": "Invalid input: {field}",
+    "roundtable.floor_open": "{speaker} speaks",
+    "roundtable.pending": "Awaiting your intervention",
+    "roundtable.auto_continue": "Auto continue",
+    "report.title": "Case Analysis Report",
+    "report.section.summary": "1. Case overview and scope",
+    "report.section.sources": "2. Source inventory and grades",
+    "report.section.timeline": "3. Factual timeline",
+    "report.section.hypotheses": "4. Hypotheses and ACH results",
+    "report.section.leading": "5. Leading hypothesis: basis, refutations, confidence",
+    "report.section.redteam": "6. Red team and unresolved disagreement",
+    "report.section.gaps": "7. Evidence gaps and collection suggestions",
+    "report.section.change": "8. What new evidence would change this conclusion",
+    "report.section.limits": "9. Limitations, uncertainty and bias checks",
+    "report.section.disclaimer": "10. Disclaimers and human review",
+    "report.section.index": "Appendix: Citation index",
+    "report.generated_at": "Generated at (UTC)",
+    "report.leading": "Leading hypothesis",
+    "report.refutation": "Refutation score",
+    "report.confidence": "Confidence grade",
+    "report.can_change": "Evidence that could change the conclusion",
+    "report.insufficient": "Insufficient evidence",
+    "hypothesis.h1.title": "Core statement holds and has independent corroboration",
+    "hypothesis.h1.statement": "The statement about the key interval is corroborated by an independent source.",
+    "hypothesis.h2.title": "Core statement does not hold; an undisclosed alternative exists",
+    "hypothesis.h2.statement": "The key statement may be inaccurate or incomplete, with a different location during the incident.",
+    "hypothesis.h3.title": "Materials are insufficient to discriminate",
+    "hypothesis.h3.statement": "Independent corroboration is missing; current materials cannot support a single-location conclusion.",
+    "hypothesis.h4.title": "Overlooked third-party action or alternative explanation",
+    "hypothesis.h4.statement": "The account may omit third-party action or treat derivative information as independent.",
+    "hypothesis.prediction.1": "If true, independently verifiable communication, payment or access records should exist",
+    "hypothesis.prediction.2": "Timestamps and bystander accounts consistent with the claimed location should be found",
+    "hypothesis.prediction.3": "Derivative information must not be mistaken for independent corroboration",
+    "gap.q1": "Can movement/communication during the key interval be verified by independent sources?",
+    "gap.q2": "Are there objective payment, access or CCTV records independent of the core statement?",
+    "gap.q3": "Has derivative information been mistaken for multiple independent corroborations?",
+    "attack.type.1": "independent_corroboration_missing",
+    "attack.test.1": "Check whether at least one objective record unrelated to the statement source exists",
+    "attack.expected.1": "If valid, records will be missing or conflict with the statement",
+    "attack.type.2": "alternative_explanation_ignored",
+    "attack.test.2": "Offer at least one less harmful alternative explanation and search for matching material",
+    "attack.expected.2": "If valid, an alternative situation can explain the same evidence",
+    "confidence.basis": "independent source count, refutation degree, unverified prediction count",
+    "change.1": "Objective records unrelated to the statement source (communication, payment, access, CCTV)",
+    "change.2": "Discovery that derivative information was treated as independent corroboration, or a verifiable alternative",
+    "opinion.cannot_conclude": "Do not identify a specific individual or issue a guilt judgment",
+    "opinion.uncertainty": "Insufficient evidence; human review required",
+    "utterance.roundtable.intro": "I will speak only from verified citations; where material is absent I will say so.",
+    "utterance.roundtable.challenge": "The weakest point of the leading hypothesis is the lack of independent corroboration and needs a concrete test.",
+    "utterance.roundtable.gap": "The most discriminating gap is missing independent records.",
+    "legal_note.collection": "Collection must follow jurisdictional procedures and be confirmed by a qualified person",
+    "tab.setup": "Case & sources",
+    "board.case_list": "Cases",
+    "board.source_list": "Source inventory",
+    "board.leading": "Leading hypothesis",
+    "board.refutation": "Refutation score",
+    "board.confidence": "Confidence",
+    "field.parties": "Parties (comma separated)",
+    "field.incident_date": "Baseline incident date",
+    "field.timezone": "Time zone",
+    "field.require_entity_confirmation": "Require human confirmation for entity merges",
+    "action.submit": "Submit",
+    "action.ask": "Ask",
+    "roundtable.title": "Roundtable replay",
+    "roundtable.input_hint": "At a turn boundary, add material, an assertion, a hypothesis, a question, a directive or a veto",
+    "roundtable.kind.material": "New material",
+    "roundtable.kind.assertion": "Assertion",
+    "roundtable.kind.hypothesis": "Hypothesis",
+    "roundtable.kind.question": "Question",
+    "roundtable.kind.directive": "Directive",
+    "roundtable.kind.veto": "Veto",
+    "report.download": "Download report",
+    "notice.selected_case": "Current case",
+    "notice.no_run": "No analysis started yet",
+    "tab.legal": "Legal view",
+    "legal.issues": "Legal issues",
+    "legal.rule_refs": "Rule references",
+    "legal.risk": "Risk level",
+    "legal.pro": "Supporting argument",
+    "legal.con": "Counterargument",
+    "legal.no_issues": "No legal issues yet.",
+    "legal.rule_missing": "Rule not found in the controlled corpus; human verification required.",
+    "legal.fact_only": "This jurisdiction is not covered; only factual analysis is available.",
+    "risk.high": "High risk",
+    "risk.medium": "Medium risk",
+    "risk.low": "Low risk",
+    "issue.type.admissibility": "Admissibility",
+    "issue.type.element_of_offense": "Element of offense",
+    "issue.type.procedure": "Procedure",
+    "issue.type.sentencing": "Sentencing",
+    "issue.type.civil_liability": "Civil liability",
+    "issue.q.interview_record": "Are there defects in the interview process or transcript formation?",
+    "issue.q.custody": "Are seizure, sealing, transfer and examination records complete?",
+    "issue.q.element_timeline": "Do time and location evidence support the elements of the offense?",
+    "issue.pro.interview_record": "The transcript provides verifiable statements and can serve as a factual lead.",
+    "issue.con.interview_record": "Duration, rest, rights notification or recording records are incomplete, which may affect reliability.",
+    "issue.pro.custody": "The evidence has an original anchor and source hash and is traceable.",
+    "issue.con.custody": "Custody or examination records have gaps, which may affect authenticity.",
+    "issue.pro.element_timeline": "The timeline provides intervals and sources for consistency checks.",
+    "issue.con.element_timeline": "The time interval is uncertain and cannot support a definitive finding.",
+    "action.upload_file": "Upload file",
+    "field.file": "File (txt/md/pdf/docx)",
+    "notice.file_parsed": "File parsed: {name}",
+    "notice.file_unsupported": "Unsupported file type: {name}",
+    "report.confirm_review": "I have read and confirmed the report and disclaimers",
+    "report.confirm_required": "Human confirmation is required before export.",
+    "action.translate": "Translate to UI language",
+    "notice.translation_blocked": "Translation provider is not allowlisted; original text retained.",
+    "notice.show_original": "Show original",
+    "board.fact_only": "Fact-only analysis",
+    "error.rate_limited": "Too many runs; please retry later.",
+    "error.unauthorized": "Unauthorized: a valid API key is required.",
+    "error.provider_blocked": "Provider is not allowlisted; fell back to local analysis.",
+    "error.budget_exceeded": "Case budget exhausted; fell back to local analysis.",
+    "error.human_confirmation_required": "Human confirmation is required before export.",
+    "error.issue_not_found": "Legal issue not found: {id}",
+    "error.unsupported_file_type": "Unsupported file type: {filename}",
+    "error.empty_document": "Empty document: {filename}",
+    "error.run_not_runnable": "This run state does not allow that action: {status}",
+    "error.report_not_found": "Report not found: v{version} / {format}",
+    "phase.P0": "Scoping",
+    "phase.P1": "Intake",
+    "phase.P2": "Fact extraction",
+    "phase.P3": "Structuring",
+    "phase.P4": "Contradiction checks",
+    "phase.P5": "Expert review",
+    "phase.P6": "Hypothesis generation",
+    "phase.P7": "ACH evaluation",
+    "phase.P8": "Challenge and red team",
+    "phase.P9": "Gap planning",
+    "phase.P10": "Report generation",
+    "chat.roundtable": "Roundtable",
+    "chat.board": "Case board",
+    "chat.new_case": "New case",
+    "chat.materials": "Case & sources",
+    "chat.placeholder": "Message the roundtable, or @role to ask someone…",
+    "chat.send": "Send",
+    "chat.start": "Start analysis",
+    "chat.start_hint": "Choose a mode to start the roundtable",
+    "chat.empty": "No messages yet. Roles will speak after the analysis starts.",
+    "chat.phase": "Entering {phase}",
+    "chat.gate_passed": "Gate passed: {phase}",
+    "chat.gate_failed": "Gate failed: {phase} · {code}",
+    "chat.evidence_verified": "Evidence verified: {id}",
+    "chat.contradiction": "Contradiction found: {id}",
+    "chat.gap_added": "Gap added: {id}",
+    "chat.issue_added": "Legal issue added: {id}",
+    "chat.report_ready": "Report ready: v{version}",
+    "chat.run_done": "Analysis complete",
+    "chat.run_failed": "Analysis failed: {code}",
+    "chat.budget_warning": "Budget usage: {pct}%",
+    "chat.agent_review": "{role} finished review",
+    "chat.typing": "{role} is typing…",
+    "chat.you": "Me",
+    "chat.members": "{n} roles",
+    "chat.mode": "Mode",
+    "chat.close": "Close",
+    "chat.open_board": "Open case board",
+    "chat.pending": "Your turn to add information",
+    "chat.no_run": "Analysis not started",
+    "chat.disabled_done": "This run is finished; start a new analysis",
+    "chat.system": "System",
+    "chat.quote": "View original",
+    "chat.kind": "Input type",
+    "chat.attach": "Sources",
+    "chat.reopen": "Start again",
+}
+
+
+def generate_ui_locales() -> None:
+    write_json(ROOT / "apps" / "web" / "src" / "locales" / "zh-CN.json", UI_ZH)
+    write_json(ROOT / "apps" / "web" / "src" / "locales" / "en.json", UI_EN)
+
+
+if __name__ == "__main__":
+    generate_roles()
+    generate_playbooks()
+    generate_squads()
+    generate_schemas()
+    generate_methods()
+    generate_jurisdictions()
+    generate_ui_locales()
+    print("Generated role/playbook/squad/schema/method/jurisdiction/UI packs.")

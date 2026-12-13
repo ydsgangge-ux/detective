@@ -1,0 +1,7 @@
+review_status: draft
+playbook.pb_network_analysis.name: 关系网络/链接分析
+playbook.pb_network_analysis.step.1: 先做实体消歧再连线
+playbook.pb_network_analysis.step.2: 为每条边附 evidence_id 与关系类型
+playbook.pb_network_analysis.step.3: 把中心性只作为线索
+playbook.pb_network_analysis.pitfall.1: 同名直接合并
+playbook.pb_network_analysis.pitfall.2: 把中心性当结论

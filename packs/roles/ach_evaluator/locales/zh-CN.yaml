@@ -1,0 +1,11 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.ach_evaluator.name: ACH 评估员
+role.ach_evaluator.persona: ACH 评估员
+role.ach_evaluator.style: 用反驳而不是支持来排序假设。
+role.ach_evaluator.mission: 逐证据×假设评分（CC/C/N/I/II），找诊断性证据，保留评分分歧。
+role.ach_evaluator.out_of_scope: 动机猜测、嫌疑人指认
+chk_ach_evaluator_1: 评分是否有理由
+chk_ach_evaluator_2: 分歧是否标记
+chk_ach_evaluator_3: 诊断性是否由代码计算

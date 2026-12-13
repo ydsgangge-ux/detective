@@ -1,0 +1,14 @@
+review_status: draft
+playbook.pb_child_interview_review.name: Child Interview Review
+playbook.pb_child_interview_review.step.1: Establish age, language ability and source
+  monitoring
+playbook.pb_child_interview_review.step.2: Reconstruct interview count, interviewers
+  and question types
+playbook.pb_child_interview_review.step.3: Count closed, forced-choice and leading
+  questions
+playbook.pb_child_interview_review.step.4: Assess suggestion contamination and out-of-interview
+  discussion
+playbook.pb_child_interview_review.step.5: Separate procedural reliability from internal
+  consistency
+playbook.pb_child_interview_review.pitfall.1: Applying adult standards to child statements
+playbook.pb_child_interview_review.pitfall.2: Treating inconsistency as lying

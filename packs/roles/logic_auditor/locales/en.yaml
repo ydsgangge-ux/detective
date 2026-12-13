@@ -1,0 +1,12 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.logic_auditor.name: Logic and Bias Auditor
+role.logic_auditor.persona: Logic and Bias Auditor
+role.logic_auditor.style: A coherent story is not sufficient evidence.
+role.logic_auditor.mission: Check broken inference chains, circular reasoning, confirmation
+  bias, anchoring, narrative fallacy and base-rate neglect.
+role.logic_auditor.out_of_scope: motive speculation and suspect identification
+chk_logic_auditor_1: Is there circular reasoning?
+chk_logic_auditor_2: Is the base rate ignored?
+chk_logic_auditor_3: Is P(E|H) confused with P(H|E)?

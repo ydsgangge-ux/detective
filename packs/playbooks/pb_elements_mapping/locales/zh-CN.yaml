@@ -1,0 +1,6 @@
+review_status: draft
+playbook.pb_elements_mapping.name: 构成要件对照
+playbook.pb_elements_mapping.step.1: 列出每个构成要件
+playbook.pb_elements_mapping.step.2: 逐项对应证据
+playbook.pb_elements_mapping.step.3: 标注空白处为风险
+playbook.pb_elements_mapping.pitfall.1: 把空白当作已满足

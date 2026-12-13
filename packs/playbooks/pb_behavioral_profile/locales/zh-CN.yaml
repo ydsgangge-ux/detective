@@ -1,0 +1,12 @@
+review_status: draft
+playbook.pb_behavioral_profile.name: 行为侧写审查
+playbook.pb_behavioral_profile.step.1: 核查现场完整性与改动来源
+playbook.pb_behavioral_profile.step.2: 先读法医报告，记录伤情与死后行为
+playbook.pb_behavioral_profile.step.3: 做受害者研究，回答为何是此人此地此时
+playbook.pb_behavioral_profile.step.4: 分类现场行为并区分 MO 与签名
+playbook.pb_behavioral_profile.step.5: 评估预谋与条理程度，考虑共犯混合特征
+playbook.pb_behavioral_profile.step.6: 生成有限行为倾向并附替代解释
+playbook.pb_behavioral_profile.step.7: 输出排查方向、询问问题清单与效度局限
+playbook.pb_behavioral_profile.pitfall.1: 把 MO 当人格特征
+playbook.pb_behavioral_profile.pitfall.2: 用画像指认具体个人
+playbook.pb_behavioral_profile.pitfall.3: 由现场推断童年经历或人格障碍

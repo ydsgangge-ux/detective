@@ -1,0 +1,10 @@
+analysis_not_verdict:
+  zh-CN: 本分析基于所提供材料，为辅助性假设与依据，不构成事实认定、法律意见或指控。
+  en: This analysis is based on the provided materials and offers auxiliary hypotheses
+    only; it is not a finding of fact, legal advice, or an accusation.
+human_review_required:
+  zh-CN: 重要结论须由具备资质的人员复核。
+  en: Important conclusions require review by a qualified person.
+not_legal_advice:
+  zh-CN: 本输出不构成法律意见，需执业律师审核。
+  en: This output is not legal advice and requires review by a licensed lawyer.

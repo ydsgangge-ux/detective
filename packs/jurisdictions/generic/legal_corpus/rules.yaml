@@ -1,0 +1,56 @@
+review_status: draft
+rules:
+- id: rule_relevance
+  topic: evidence
+  title:
+    zh-CN: 关联性审查
+    en: Relevance review
+  text:
+    zh-CN: 证据应与待证事实具有关联性；本规则为结构占位，需法务审核。
+    en: Evidence should be relevant to a fact in issue; structural placeholder requiring
+      legal review.
+- id: rule_authenticity
+  topic: evidence
+  title:
+    zh-CN: 真实性审查
+    en: Authenticity review
+  text:
+    zh-CN: 证据来源与形成过程应可核查；本规则为结构占位，需法务审核。
+    en: The origin and formation of evidence should be verifiable; structural placeholder
+      requiring legal review.
+- id: rule_custody_chain
+  topic: evidence
+  title:
+    zh-CN: 保管链审查
+    en: Chain of custody review
+  text:
+    zh-CN: 物证应记录提取、封存、移交、检验与保存环节；本规则为结构占位，需法务审核。
+    en: Physical evidence should record seizure, sealing, transfer, examination and
+      storage; structural placeholder requiring legal review.
+- id: rule_interview_record
+  topic: procedure
+  title:
+    zh-CN: 询问过程记录
+    en: Interview record review
+  text:
+    zh-CN: 询问时长、休息、权利告知与录音录像应可核查；本规则为结构占位，需法务审核。
+    en: Interview duration, rest, rights notification and recording should be verifiable;
+      structural placeholder requiring legal review.
+- id: rule_identification_procedure
+  topic: procedure
+  title:
+    zh-CN: 辨认程序审查
+    en: Identification procedure review
+  text:
+    zh-CN: 辨认程序应避免暗示并保留事前描述；本规则为结构占位，需法务审核。
+    en: Identification procedures should avoid suggestiveness and preserve prior descriptions;
+      structural placeholder requiring legal review.
+- id: rule_burden_of_proof
+  topic: standard
+  title:
+    zh-CN: 证明责任提示
+    en: Burden of proof note
+  text:
+    zh-CN: 证明标准与举证责任以辖区法律为准，本工具不提供法律结论。
+    en: Standards of proof and burdens are jurisdiction-specific; this tool provides
+      no legal conclusion.

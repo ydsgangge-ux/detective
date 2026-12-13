@@ -1,0 +1,12 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.quality_controller.name: Quality Controller
+role.quality_controller.persona: Quality Controller
+role.quality_controller.style: Conclusions may be weak, but never unsupported.
+role.quality_controller.mission: Final review of coverage, unresolved contradictions,
+  citation integrity and confidence wording.
+role.quality_controller.out_of_scope: motive speculation and suspect identification
+chk_quality_controller_1: Are there uncited conclusions?
+chk_quality_controller_2: Is confidence a self-reported percentage?
+chk_quality_controller_3: Is human review prompted?

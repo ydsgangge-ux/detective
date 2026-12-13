@@ -1,0 +1,16 @@
+terms:
+- source: 证据
+  target: evidence
+  lang: zh-CN
+  equivalence: approximate
+  note: Legal definitions differ by jurisdiction.
+- source: 不在场证明
+  target: alibi
+  lang: zh-CN
+  equivalence: approximate
+  note: Procedural effect differs.
+- source: 辨认
+  target: identification procedure
+  lang: zh-CN
+  equivalence: approximate
+  note: Not a one-to-one procedural equivalent.

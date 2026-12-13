@@ -1,0 +1,9 @@
+review_status: draft
+playbook.pb_statement_emotion_review.name: 情绪与陈述审查
+playbook.pb_statement_emotion_review.step.1: 只采集可观察的文本与录像材料
+playbook.pb_statement_emotion_review.step.2: 分析人称、时态、细节密度等情绪基调
+playbook.pb_statement_emotion_review.step.3: 记录行为观察并说明录制条件
+playbook.pb_statement_emotion_review.step.4: 禁止把任何观察解释为欺骗
+playbook.pb_statement_emotion_review.step.5: 列出替代解释与需进一步核实的观察清单
+playbook.pb_statement_emotion_review.pitfall.1: 把压力或微表情当说谎证据
+playbook.pb_statement_emotion_review.pitfall.2: 缺少基线仍下情绪结论

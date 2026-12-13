@@ -1,0 +1,13 @@
+review_status: draft
+playbook.pb_forensic_evidence_chain.name: Forensic Evidence Chain Review
+playbook.pb_forensic_evidence_chain.step.1: Register seizure, packaging and custody
+  nodes per item and flag gaps
+playbook.pb_forensic_evidence_chain.step.2: Check test methods and controls
+playbook.pb_forensic_evidence_chain.step.3: Assign conclusions to the four-level scale
+  with reasons
+playbook.pb_forensic_evidence_chain.step.4: Assess mixtures, contamination, random-match
+  probability and base rates
+playbook.pb_forensic_evidence_chain.step.5: Assess transfer and secondary transfer;
+  never reconstruct behavior from a detection
+playbook.pb_forensic_evidence_chain.pitfall.1: Treating cannot-exclude as identification
+playbook.pb_forensic_evidence_chain.pitfall.2: Ignoring contamination and base rates

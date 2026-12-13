@@ -1,0 +1,93 @@
+id: forensic_evidence_analyst
+version: 1.0.0
+extends: base_expert
+display:
+  name_key: role.forensic_evidence_analyst.name
+  speaking: true
+identity:
+  persona_key: role.forensic_evidence_analyst.persona
+  style_key: role.forensic_evidence_analyst.style
+mission_key: role.forensic_evidence_analyst.mission
+scope:
+  accepts_sources:
+  - scene_report
+  - lab_report
+  - photo
+  - digital_forensic_report
+  - document
+  out_of_scope_key: role.forensic_evidence_analyst.out_of_scope
+visibility:
+  sees:
+  - case_card
+  - board_summary
+  - scope_sources
+  hidden_until_phase:
+    hypotheses: P7
+  private_inputs: true
+  isolated_phases:
+  - P5
+  - P6
+  - P7
+methods:
+  playbooks:
+  - pb_forensic_evidence_chain
+  - pb_chain_of_custody
+  frameworks:
+  - ach_rating
+  - uncertainty_ranges
+checklist:
+- chk_forensic_evidence_analyst_1
+- chk_forensic_evidence_analyst_2
+- chk_forensic_evidence_analyst_3
+- chk_forensic_evidence_analyst_4
+- chk_forensic_evidence_analyst_5
+tools:
+  allowed:
+  - case_search
+  - quote_verify
+  forbidden:
+  - web_search
+output_schema: schemas/expert_opinion.json
+output_rules:
+- cite_evidence_id
+- state_cannot_conclude
+- state_uncertainty
+- provide_if_then_prediction
+constraints:
+- no_person_identification
+- no_fabricated_evidence
+- handoff_out_of_scope
+- no_sycophancy
+model:
+  seat: seat_expert_mid
+  temperature: 0.0
+  max_tokens: 2500
+limits:
+  max_turns_per_phase: 3
+  max_context_tokens: 24000
+quality_gates:
+  require_citation_verification: true
+  require_uncertainty_statement: true
+method_spec:
+  steps:
+  - role.forensic_evidence_analyst.method.step.1
+  - role.forensic_evidence_analyst.method.step.2
+  - role.forensic_evidence_analyst.method.step.3
+  - role.forensic_evidence_analyst.method.step.4
+  - role.forensic_evidence_analyst.method.step.5
+  - role.forensic_evidence_analyst.method.step.6
+  conclusion_scale:
+  - excluded
+  - cannot_exclude
+  - lean
+  - identification
+  confidence_ceiling: medium
+  forbidden_inferences:
+  - person_identification
+  - guilt_determination
+  - contact_from_presence
+  - identity_from_non_exclusion
+  required_fields:
+  - method_basis
+  - conclusion_level
+  - limitations

@@ -1,0 +1,27 @@
+id: generic
+review_status: draft
+stages:
+- code: s1
+  name:
+    zh-CN: 立案与范围
+    en: Scoping
+- code: s2
+  name:
+    zh-CN: 材料摄入
+    en: Intake
+- code: s3
+  name:
+    zh-CN: 事实抽取
+    en: Extraction
+- code: s4
+  name:
+    zh-CN: 结构化
+    en: Structuring
+- code: s5
+  name:
+    zh-CN: 核查
+    en: Checking
+- code: s6
+  name:
+    zh-CN: 综合
+    en: Synthesis

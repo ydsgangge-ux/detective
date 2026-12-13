@@ -1,0 +1,7 @@
+review_status: draft
+playbook.pb_key_assumptions_check.name: 关键假设检查
+playbook.pb_key_assumptions_check.step.1: 列出结论所依赖的关键前提
+playbook.pb_key_assumptions_check.step.2: 逐条质疑前提的证据基础
+playbook.pb_key_assumptions_check.step.3: 标出最脆弱前提并转为取证项
+playbook.pb_key_assumptions_check.pitfall.1: 只检查支持性前提
+playbook.pb_key_assumptions_check.pitfall.2: 忽略隐含前提

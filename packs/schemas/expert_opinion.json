@@ -1,0 +1,46 @@
+{
+  "type": "object",
+  "required": [
+    "role",
+    "lang",
+    "summary",
+    "cannot_conclude",
+    "uncertainty",
+    "citations"
+  ],
+  "properties": {
+    "role": {
+      "type": "string"
+    },
+    "lang": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "cannot_conclude": {
+      "type": "string"
+    },
+    "uncertainty": {
+      "type": "string",
+      "enum": [
+        "high",
+        "medium",
+        "low",
+        "insufficient"
+      ]
+    },
+    "predictions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "citations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

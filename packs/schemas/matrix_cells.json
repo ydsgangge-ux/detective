@@ -1,0 +1,47 @@
+{
+  "type": "object",
+  "required": [
+    "cells"
+  ],
+  "properties": {
+    "cells": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "hypothesis_id",
+          "rating",
+          "rationale"
+        ],
+        "properties": {
+          "evidence_id": {
+            "type": "string"
+          },
+          "hypothesis_id": {
+            "type": "string"
+          },
+          "rating": {
+            "type": "string",
+            "enum": [
+              "CC",
+              "C",
+              "N",
+              "I",
+              "II"
+            ]
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "rated_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

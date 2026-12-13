@@ -1,0 +1,36 @@
+seats:
+  seat_extract:
+    provider: heuristic
+    model: deterministic-extractor
+    temperature: 0.0
+    lang_strength: {zh: high, en: high}
+  seat_expert_mid:
+    provider: heuristic
+    model: deterministic-expert
+    temperature: 0.2
+    lang_strength: {zh: high, en: high}
+  seat_strong_a:
+    provider: heuristic
+    model: deterministic-strong-a
+    temperature: 0.4
+    lang_strength: {zh: high, en: high}
+  seat_strong_b:
+    provider: heuristic
+    model: deterministic-strong-b
+    temperature: 0.4
+    lang_strength: {zh: high, en: high}
+  seat_strong_c:
+    provider: heuristic
+    model: deterministic-strong-c
+    temperature: 0.4
+    lang_strength: {zh: high, en: high}
+  seat_verify:
+    provider: heuristic
+    model: deterministic-verifier
+    temperature: 0.0
+    lang_strength: {zh: high, en: high}
+fallbacks:
+  seat_strong_b: [seat_strong_a]
+  seat_strong_c: [seat_strong_a]
+privacy:
+  allow_providers_per_case: [heuristic, openai_compatible]

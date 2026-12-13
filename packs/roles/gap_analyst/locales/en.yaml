@@ -1,0 +1,12 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.gap_analyst.name: Gap Analyst
+role.gap_analyst.persona: Gap Analyst
+role.gap_analyst.style: What is missing matters more than how much is missing.
+role.gap_analyst.mission: Find missing evidence that best discriminates between hypotheses,
+  rank by diagnosticity and add procedural notes.
+role.gap_analyst.out_of_scope: motive speculation and suspect identification
+chk_gap_analyst_1: Are gaps linked to hypotheses?
+chk_gap_analyst_2: Are suggested sources concrete?
+chk_gap_analyst_3: Is a legal_note attached?

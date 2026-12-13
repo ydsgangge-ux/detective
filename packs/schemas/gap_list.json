@@ -1,0 +1,51 @@
+{
+  "type": "object",
+  "required": [
+    "gaps"
+  ],
+  "properties": {
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "question",
+          "helps_discriminate",
+          "priority"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "helps_discriminate": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "suggested_sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "legal_note": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

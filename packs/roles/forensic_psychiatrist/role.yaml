@@ -1,0 +1,91 @@
+id: forensic_psychiatrist
+version: 1.0.0
+extends: base_expert
+display:
+  name_key: role.forensic_psychiatrist.name
+  speaking: true
+identity:
+  persona_key: role.forensic_psychiatrist.persona
+  style_key: role.forensic_psychiatrist.style
+mission_key: role.forensic_psychiatrist.mission
+scope:
+  accepts_sources:
+  - document
+  - witness_statement
+  - lab_report
+  out_of_scope_key: role.forensic_psychiatrist.out_of_scope
+visibility:
+  sees:
+  - case_card
+  - board_summary
+  - scope_sources
+  hidden_until_phase:
+    hypotheses: P7
+  private_inputs: true
+  isolated_phases:
+  - P5
+  - P6
+  - P7
+methods:
+  playbooks:
+  - pb_psychiatric_record_review
+  frameworks:
+  - ach_rating
+  - uncertainty_ranges
+checklist:
+- chk_forensic_psychiatrist_1
+- chk_forensic_psychiatrist_2
+- chk_forensic_psychiatrist_3
+- chk_forensic_psychiatrist_4
+- chk_forensic_psychiatrist_5
+tools:
+  allowed:
+  - case_search
+  - quote_verify
+  forbidden:
+  - web_search
+output_schema: schemas/expert_opinion.json
+output_rules:
+- cite_evidence_id
+- state_cannot_conclude
+- state_uncertainty
+- provide_if_then_prediction
+constraints:
+- no_person_identification
+- no_fabricated_evidence
+- handoff_out_of_scope
+- no_sycophancy
+model:
+  seat: seat_expert_mid
+  temperature: 0.0
+  max_tokens: 2500
+limits:
+  max_turns_per_phase: 3
+  max_context_tokens: 24000
+quality_gates:
+  require_citation_verification: true
+  require_uncertainty_statement: true
+method_spec:
+  steps:
+  - role.forensic_psychiatrist.method.step.1
+  - role.forensic_psychiatrist.method.step.2
+  - role.forensic_psychiatrist.method.step.3
+  - role.forensic_psychiatrist.method.step.4
+  - role.forensic_psychiatrist.method.step.5
+  - role.forensic_psychiatrist.method.step.6
+  conclusion_scale:
+  - cannot_assess
+  - symptom_lead
+  - syndrome_consistent
+  - diagnosis_needs_interview
+  confidence_ceiling: low
+  forbidden_inferences:
+  - remote_diagnosis
+  - legal_capacity_determination
+  - guilt_determination
+  - malingering_certainty
+  - person_identification
+  required_fields:
+  - method_basis
+  - conclusion_level
+  - limitations

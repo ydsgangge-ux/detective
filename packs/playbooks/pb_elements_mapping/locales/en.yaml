@@ -1,0 +1,6 @@
+review_status: draft
+playbook.pb_elements_mapping.name: Elements Mapping
+playbook.pb_elements_mapping.step.1: List every element of the offense or claim
+playbook.pb_elements_mapping.step.2: Map each element to evidence
+playbook.pb_elements_mapping.step.3: Mark blank cells as risk
+playbook.pb_elements_mapping.pitfall.1: Treating blank cells as satisfied

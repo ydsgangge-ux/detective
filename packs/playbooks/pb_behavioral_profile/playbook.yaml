@@ -1,0 +1,30 @@
+id: pb_behavioral_profile
+version: 1.0.0
+name_key: playbook.pb_behavioral_profile.name
+category: investigation
+structure_only: true
+steps:
+- id: pb_behavioral_profile_s1
+  text_key: playbook.pb_behavioral_profile.step.1
+- id: pb_behavioral_profile_s2
+  text_key: playbook.pb_behavioral_profile.step.2
+- id: pb_behavioral_profile_s3
+  text_key: playbook.pb_behavioral_profile.step.3
+- id: pb_behavioral_profile_s4
+  text_key: playbook.pb_behavioral_profile.step.4
+- id: pb_behavioral_profile_s5
+  text_key: playbook.pb_behavioral_profile.step.5
+- id: pb_behavioral_profile_s6
+  text_key: playbook.pb_behavioral_profile.step.6
+- id: pb_behavioral_profile_s7
+  text_key: playbook.pb_behavioral_profile.step.7
+pitfalls:
+- id: pb_behavioral_profile_p1
+  text_key: playbook.pb_behavioral_profile.pitfall.1
+- id: pb_behavioral_profile_p2
+  text_key: playbook.pb_behavioral_profile.pitfall.2
+- id: pb_behavioral_profile_p3
+  text_key: playbook.pb_behavioral_profile.pitfall.3
+assigned_roles:
+- behavioral_profiler
+- logic_auditor

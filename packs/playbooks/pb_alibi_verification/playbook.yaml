@@ -1,0 +1,27 @@
+id: pb_alibi_verification
+version: 1.0.0
+name_key: playbook.pb_alibi_verification.name
+category: investigation
+structure_only: true
+steps:
+- id: pb_alibi_verification_s1
+  text_key: playbook.pb_alibi_verification.step.1
+- id: pb_alibi_verification_s2
+  text_key: playbook.pb_alibi_verification.step.2
+- id: pb_alibi_verification_s3
+  text_key: playbook.pb_alibi_verification.step.3
+- id: pb_alibi_verification_s4
+  text_key: playbook.pb_alibi_verification.step.4
+- id: pb_alibi_verification_s5
+  text_key: playbook.pb_alibi_verification.step.5
+pitfalls:
+- id: pb_alibi_verification_p1
+  text_key: playbook.pb_alibi_verification.pitfall.1
+- id: pb_alibi_verification_p2
+  text_key: playbook.pb_alibi_verification.pitfall.2
+- id: pb_alibi_verification_p3
+  text_key: playbook.pb_alibi_verification.pitfall.3
+assigned_roles:
+- timeline_analyst
+- telecom_analyst
+- evidence_analyst

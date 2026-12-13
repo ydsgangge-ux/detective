@@ -1,0 +1,7 @@
+review_status: draft
+playbook.pb_witness_review.name: Witness Identification Review
+playbook.pb_witness_review.step.1: Record observation conditions (distance, light,
+  duration, stress)
+playbook.pb_witness_review.step.2: Check suggestiveness of the identification procedure
+playbook.pb_witness_review.step.3: Compare pre-event description with post-event identification
+playbook.pb_witness_review.pitfall.1: Treating confidence as accuracy

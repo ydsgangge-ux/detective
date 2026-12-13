@@ -1,0 +1,7 @@
+review_status: draft
+playbook.pb_travel_feasibility.name: 地理与行程可行性
+playbook.pb_travel_feasibility.step.1: 确定起止地点与可用时间窗
+playbook.pb_travel_feasibility.step.2: 用代码估算距离与最短可达时间
+playbook.pb_travel_feasibility.step.3: 列出交通与天气等变量
+playbook.pb_travel_feasibility.pitfall.1: 把路线可行性当定论
+playbook.pb_travel_feasibility.pitfall.2: 忽略时区与交通变化

@@ -1,0 +1,11 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.logic_auditor.name: 逻辑与偏误审计官
+role.logic_auditor.persona: 逻辑与偏误审计官
+role.logic_auditor.style: 故事讲得顺，不等于证据够。
+role.logic_auditor.mission: 检查推理链断点、循环论证、确认偏误、锚定、叙事谬误与基率忽略。
+role.logic_auditor.out_of_scope: 动机猜测、嫌疑人指认
+chk_logic_auditor_1: 是否存在循环论证
+chk_logic_auditor_2: 是否忽略基率
+chk_logic_auditor_3: 是否把 P(E|H) 当 P(H|E)

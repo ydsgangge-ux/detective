@@ -1,0 +1,20 @@
+id: pb_mmo_screening
+version: 1.0.0
+name_key: playbook.pb_mmo_screening.name
+category: investigation
+structure_only: true
+steps:
+- id: pb_mmo_screening_s1
+  text_key: playbook.pb_mmo_screening.step.1
+- id: pb_mmo_screening_s2
+  text_key: playbook.pb_mmo_screening.step.2
+- id: pb_mmo_screening_s3
+  text_key: playbook.pb_mmo_screening.step.3
+pitfalls:
+- id: pb_mmo_screening_p1
+  text_key: playbook.pb_mmo_screening.pitfall.1
+- id: pb_mmo_screening_p2
+  text_key: playbook.pb_mmo_screening.pitfall.2
+assigned_roles:
+- lead_investigator
+- link_analyst

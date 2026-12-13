@@ -1,0 +1,11 @@
+review_status: draft
+playbook.pb_alibi_verification.name: Alibi Verification
+playbook.pb_alibi_verification.step.1: Define the incident time window and its uncertainty
+playbook.pb_alibi_verification.step.2: List every claimed time point and location
+playbook.pb_alibi_verification.step.3: Find independent corroboration and assess independence
+playbook.pb_alibi_verification.step.4: Compute minimum travel time with deterministic
+  code
+playbook.pb_alibi_verification.step.5: Mark intervals that cannot be verified
+playbook.pb_alibi_verification.pitfall.1: Independence of family/colleague testimony
+playbook.pb_alibi_verification.pitfall.2: Device presence is not person presence
+playbook.pb_alibi_verification.pitfall.3: Time-zone and clock drift

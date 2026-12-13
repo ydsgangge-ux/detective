@@ -1,0 +1,45 @@
+version: 0.1.0
+app_name: detective
+default_locale: zh-CN
+supported_locales: [zh-CN, en]
+default_jurisdiction: generic
+supported_jurisdictions: [generic, cn_criminal]
+quote_verification:
+  exact: true
+  normalized: true
+  fuzzy: true
+  min_fuzzy_ratio_zh: 0.82
+  min_fuzzy_ratio_en: 0.86
+  require_original_language: true
+storage:
+  driver: sqlite
+  sqlite_path: storage/detective.db
+  database_url: ""
+  object_dir: storage/objects
+pipeline:
+  max_rounds: 3
+  min_hypotheses: 3
+  expert_parallel: true
+  expert_isolation: true
+  quote_verification_threshold: 0.98
+  roundtable_mode: auto
+  max_utterance_tokens: 500
+  max_evidence_per_source: 30
+  rate_limit_runs_per_minute: 10
+budget:
+  warn_at_pct: 80
+  max_tokens_per_case: 200000
+security:
+  default_confidentiality: internal
+  disallow_guilty_verdict: true
+  require_human_confirm_for_export: true
+  model_provider_allowlist: [heuristic, openai_compatible, anthropic]
+  translate_provider_allowlist: [openai_compatible]
+  redaction:
+    enabled: true
+    mask_phone: true
+    mask_id_number: true
+    mask_email: true
+    mask_bank_card: true
+jurisdiction:
+  unsupported_policy: fact_only

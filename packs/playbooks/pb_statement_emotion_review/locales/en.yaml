@@ -1,0 +1,15 @@
+review_status: draft
+playbook.pb_statement_emotion_review.name: Statement and Emotion Review
+playbook.pb_statement_emotion_review.step.1: Collect only observable text and video
+  material
+playbook.pb_statement_emotion_review.step.2: Analyze tone via pronouns, tense and
+  detail density
+playbook.pb_statement_emotion_review.step.3: Record behavioral observations with recording
+  conditions
+playbook.pb_statement_emotion_review.step.4: Forbid interpreting any observation as
+  deception
+playbook.pb_statement_emotion_review.step.5: List alternative explanations and items
+  requiring verification
+playbook.pb_statement_emotion_review.pitfall.1: Treating stress or micro-expressions
+  as lie evidence
+playbook.pb_statement_emotion_review.pitfall.2: Concluding emotion without a baseline

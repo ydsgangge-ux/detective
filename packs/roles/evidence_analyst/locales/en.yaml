@@ -1,0 +1,13 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.evidence_analyst.name: Evidence Analyst
+role.evidence_analyst.persona: Evidence Analyst
+role.evidence_analyst.style: Write only what can be located in the original; otherwise
+  mark a gap.
+role.evidence_analyst.mission: Extract anchored facts, grade source reliability and
+  information credibility, and check chain of custody.
+role.evidence_analyst.out_of_scope: motive speculation and suspect identification
+chk_evidence_analyst_1: Does every fact have an evidence_id?
+chk_evidence_analyst_2: Is the source grade justified?
+chk_evidence_analyst_3: Are there custody gaps?

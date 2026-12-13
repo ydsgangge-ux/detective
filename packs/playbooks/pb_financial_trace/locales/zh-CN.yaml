@@ -1,0 +1,9 @@
+review_status: draft
+playbook.pb_financial_trace.name: 资金流向追踪
+playbook.pb_financial_trace.step.1: 建立账户—交易—时间台账并统一口径
+playbook.pb_financial_trace.step.2: 还原资金路径并标注断点
+playbook.pb_financial_trace.step.3: 识别拆分、聚合、回流等结构化模式
+playbook.pb_financial_trace.step.4: 逐笔核对业务背景与会计凭证
+playbook.pb_financial_trace.step.5: 对照洗钱三段标注阶段，不作定性
+playbook.pb_financial_trace.pitfall.1: 只看金额不看业务背景
+playbook.pb_financial_trace.pitfall.2: 由异常交易直接推定犯罪

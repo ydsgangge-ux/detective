@@ -1,0 +1,7 @@
+review_status: draft
+playbook.pb_intake.name: 立案与初步研判
+playbook.pb_intake.step.1: 记录案由、时间、地点与已知当事人
+playbook.pb_intake.step.2: 明确分析目标、视角与辖区
+playbook.pb_intake.step.3: 标记信息缺口与保密级别
+playbook.pb_intake.pitfall.1: 在范围未确定前开始推理
+playbook.pb_intake.pitfall.2: 把影视流程直接套用到其他辖区

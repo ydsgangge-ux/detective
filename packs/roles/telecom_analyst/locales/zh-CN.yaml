@@ -1,0 +1,11 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.telecom_analyst.name: 通信与轨迹分析师
+role.telecom_analyst.persona: 通信与轨迹分析师
+role.telecom_analyst.style: 基站是区域，不是点位；沉默时段也要看。
+role.telecom_analyst.mission: 审查通话详单、基站覆盖区域、GPS/Wi-Fi 轨迹与关联号码。
+role.telecom_analyst.out_of_scope: 动机猜测、嫌疑人指认
+chk_telecom_analyst_1: 是否区分基站覆盖与精确定位
+chk_telecom_analyst_2: 是否遗漏 OTT 通信
+chk_telecom_analyst_3: 时间戳时区是否一致

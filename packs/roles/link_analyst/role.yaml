@@ -1,0 +1,74 @@
+id: link_analyst
+version: 1.0.0
+extends: base_analyst
+display:
+  name_key: role.link_analyst.name
+  speaking: true
+identity:
+  persona_key: role.link_analyst.persona
+  style_key: role.link_analyst.style
+mission_key: role.link_analyst.mission
+scope:
+  accepts_sources:
+  - phone_records
+  - financial_records
+  - chat_log
+  - email
+  - document
+  out_of_scope_key: role.link_analyst.out_of_scope
+visibility:
+  sees:
+  - case_card
+  - board_summary
+  - scope_sources
+  hidden_until_phase:
+    hypotheses: P7
+  private_inputs: true
+  isolated_phases:
+  - P5
+  - P6
+  - P7
+methods:
+  playbooks:
+  - pb_network_analysis
+  frameworks:
+  - ach_rating
+  - uncertainty_ranges
+checklist:
+- chk_link_analyst_1
+- chk_link_analyst_2
+- chk_link_analyst_3
+- chk_link_analyst_4
+tools:
+  allowed:
+  - case_search
+  - graph_query
+  forbidden:
+  - web_search
+output_schema: schemas/expert_opinion.json
+output_rules:
+- cite_evidence_id
+- state_cannot_conclude
+- state_uncertainty
+- provide_if_then_prediction
+constraints:
+- no_person_identification
+- no_fabricated_evidence
+- handoff_out_of_scope
+- no_sycophancy
+model:
+  seat: seat_expert_mid
+  temperature: 0.1
+  max_tokens: 2500
+limits:
+  max_turns_per_phase: 3
+  max_context_tokens: 24000
+quality_gates:
+  require_citation_verification: true
+  require_uncertainty_statement: true
+method_spec:
+  steps:
+  - role.link_analyst.method.step.1
+  - role.link_analyst.method.step.2
+  - role.link_analyst.method.step.3
+  - role.link_analyst.method.step.4

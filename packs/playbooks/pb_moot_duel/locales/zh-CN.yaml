@@ -1,0 +1,7 @@
+review_status: draft
+playbook.pb_moot_duel.name: 控辩对抗
+playbook.pb_moot_duel.step.1: 构建控方最强版本
+playbook.pb_moot_duel.step.2: 构建辩方最强版本
+playbook.pb_moot_duel.step.3: 双方互相攻击并保留分歧
+playbook.pb_moot_duel.pitfall.1: 把对抗表现为表演
+playbook.pb_moot_duel.pitfall.2: 忽略证据锚点

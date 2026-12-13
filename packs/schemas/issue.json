@@ -1,0 +1,67 @@
+{
+  "type": "object",
+  "required": [
+    "issues"
+  ],
+  "properties": {
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "type",
+          "question",
+          "rule_refs",
+          "risk_level"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "admissibility",
+              "element_of_offense",
+              "procedure",
+              "sentencing",
+              "civil_liability"
+            ]
+          },
+          "question": {
+            "type": "string"
+          },
+          "rule_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "related_evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pro_arguments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "con_arguments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "risk_level": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

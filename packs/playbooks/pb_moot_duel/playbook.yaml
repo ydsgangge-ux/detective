@@ -1,0 +1,21 @@
+id: pb_moot_duel
+version: 1.0.0
+name_key: playbook.pb_moot_duel.name
+category: legal
+structure_only: true
+steps:
+- id: pb_moot_duel_s1
+  text_key: playbook.pb_moot_duel.step.1
+- id: pb_moot_duel_s2
+  text_key: playbook.pb_moot_duel.step.2
+- id: pb_moot_duel_s3
+  text_key: playbook.pb_moot_duel.step.3
+pitfalls:
+- id: pb_moot_duel_p1
+  text_key: playbook.pb_moot_duel.pitfall.1
+- id: pb_moot_duel_p2
+  text_key: playbook.pb_moot_duel.pitfall.2
+assigned_roles:
+- prosecutor_view
+- defense_counsel
+- red_team

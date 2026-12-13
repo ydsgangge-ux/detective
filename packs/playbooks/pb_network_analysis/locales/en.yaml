@@ -1,0 +1,8 @@
+review_status: draft
+playbook.pb_network_analysis.name: Link Analysis
+playbook.pb_network_analysis.step.1: Disambiguate entities before drawing edges
+playbook.pb_network_analysis.step.2: Attach an evidence id and relation type to every
+  edge
+playbook.pb_network_analysis.step.3: Treat centrality as a lead only
+playbook.pb_network_analysis.pitfall.1: Merging same-name entities automatically
+playbook.pb_network_analysis.pitfall.2: Treating centrality as a conclusion

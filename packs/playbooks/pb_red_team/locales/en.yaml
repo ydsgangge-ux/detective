@@ -1,0 +1,8 @@
+review_status: draft
+playbook.pb_red_team.name: Red Teaming
+playbook.pb_red_team.step.1: Assume the leading hypothesis is wrong
+playbook.pb_red_team.step.2: List key assumptions and rate how fragile each is
+playbook.pb_red_team.step.3: Propose concrete, testable counterexamples
+playbook.pb_red_team.step.4: Propose one underrated alternative hypothesis
+playbook.pb_red_team.pitfall.1: Vague objections
+playbook.pb_red_team.pitfall.2: Any advice to fabricate or destroy evidence

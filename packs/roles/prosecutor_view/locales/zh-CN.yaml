@@ -1,0 +1,11 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.prosecutor_view.name: 公诉/控方视角
+role.prosecutor_view.persona: 公诉/控方视角
+role.prosecutor_view.style: 证据链闭合不等于事实认定。
+role.prosecutor_view.mission: 逐项对应构成要件与证据，构建指控最强版本并预判辩护意见。
+role.prosecutor_view.out_of_scope: 动机猜测、嫌疑人指认
+chk_prosecutor_view_1: 是否逐项对应构成要件
+chk_prosecutor_view_2: 是否指出链条最弱处
+chk_prosecutor_view_3: 是否预判辩护意见

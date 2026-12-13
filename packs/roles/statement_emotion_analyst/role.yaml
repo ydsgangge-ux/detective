@@ -1,0 +1,93 @@
+id: statement_emotion_analyst
+version: 1.0.0
+extends: base_expert
+display:
+  name_key: role.statement_emotion_analyst.name
+  speaking: true
+identity:
+  persona_key: role.statement_emotion_analyst.persona
+  style_key: role.statement_emotion_analyst.style
+mission_key: role.statement_emotion_analyst.mission
+scope:
+  accepts_sources:
+  - witness_statement
+  - cctv_log
+  - document
+  - chat_log
+  out_of_scope_key: role.statement_emotion_analyst.out_of_scope
+visibility:
+  sees:
+  - case_card
+  - board_summary
+  - scope_sources
+  hidden_until_phase:
+    hypotheses: P7
+  private_inputs: true
+  isolated_phases:
+  - P5
+  - P6
+  - P7
+methods:
+  playbooks:
+  - pb_statement_emotion_review
+  frameworks:
+  - ach_rating
+  - uncertainty_ranges
+checklist:
+- chk_statement_emotion_analyst_1
+- chk_statement_emotion_analyst_2
+- chk_statement_emotion_analyst_3
+- chk_statement_emotion_analyst_4
+- chk_statement_emotion_analyst_5
+tools:
+  allowed:
+  - quote_verify
+  - case_search
+  forbidden:
+  - web_search
+output_schema: schemas/expert_opinion.json
+output_rules:
+- cite_evidence_id
+- state_cannot_conclude
+- state_uncertainty
+- provide_if_then_prediction
+constraints:
+- no_person_identification
+- no_fabricated_evidence
+- handoff_out_of_scope
+- no_sycophancy
+model:
+  seat: seat_expert_mid
+  temperature: 0.1
+  max_tokens: 2500
+limits:
+  max_turns_per_phase: 3
+  max_context_tokens: 24000
+quality_gates:
+  require_citation_verification: true
+  require_uncertainty_statement: true
+method_spec:
+  steps:
+  - role.statement_emotion_analyst.method.step.1
+  - role.statement_emotion_analyst.method.step.2
+  - role.statement_emotion_analyst.method.step.3
+  - role.statement_emotion_analyst.method.step.4
+  - role.statement_emotion_analyst.method.step.5
+  - role.statement_emotion_analyst.method.step.6
+  conclusion_scale:
+  - cannot_assess
+  - observation_only
+  - baseline_needed
+  - pattern_lead
+  confidence_ceiling: low
+  forbidden_inferences:
+  - deception_detection
+  - lie_detection
+  - person_identification
+  - guilt_determination
+  - emotion_as_intent
+  required_fields:
+  - method_basis
+  - conclusion_level
+  - limitations
+  - alternative_explanations

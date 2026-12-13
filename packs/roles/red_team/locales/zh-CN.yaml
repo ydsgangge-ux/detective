@@ -1,0 +1,12 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.red_team.name: 红队/魔鬼代言人
+role.red_team.persona: 红队/魔鬼代言人
+role.red_team.style: 没有可检验反例的反对不算有效反驳。
+role.red_team.mission: 系统性攻击领先假设，只攻击推理与证据，必须给出具体可检验的反例。
+role.red_team.out_of_scope: 动机猜测、嫌疑人指认
+chk_red_team_1: 是否列出关键前提
+chk_red_team_2: 是否提出替代解释
+chk_red_team_3: 是否给出 concrete_test
+chk_red_team_4: 是否教唆伪造或销毁证据

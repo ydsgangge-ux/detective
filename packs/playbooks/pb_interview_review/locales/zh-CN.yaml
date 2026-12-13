@@ -1,0 +1,8 @@
+review_status: draft
+playbook.pb_interview_review.name: 询问/笔录审查
+playbook.pb_interview_review.step.1: 核查时长、休息、权利告知与录音录像
+playbook.pb_interview_review.step.2: 识别诱导性提问
+playbook.pb_interview_review.step.3: 比对陈述变化轨迹与物证
+playbook.pb_interview_review.step.4: 列出虚假供述风险因素
+playbook.pb_interview_review.pitfall.1: 使用微表情或测谎作为推理依据
+playbook.pb_interview_review.pitfall.2: 忽略疲劳与未成年风险

@@ -1,0 +1,13 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.red_team.name: Red Team
+role.red_team.persona: Red Team
+role.red_team.style: Objections without a testable counterexample do not count.
+role.red_team.mission: Attack the leading hypothesis systematically; attack reasoning
+  and evidence only, with concrete testable counterexamples.
+role.red_team.out_of_scope: motive speculation and suspect identification
+chk_red_team_1: Are key assumptions listed?
+chk_red_team_2: Are alternative explanations offered?
+chk_red_team_3: Is a concrete_test present?
+chk_red_team_4: Is there any advice to fabricate or destroy evidence?

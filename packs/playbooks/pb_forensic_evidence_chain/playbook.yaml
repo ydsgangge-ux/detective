@@ -1,0 +1,24 @@
+id: pb_forensic_evidence_chain
+version: 1.0.0
+name_key: playbook.pb_forensic_evidence_chain.name
+category: investigation
+structure_only: true
+steps:
+- id: pb_forensic_evidence_chain_s1
+  text_key: playbook.pb_forensic_evidence_chain.step.1
+- id: pb_forensic_evidence_chain_s2
+  text_key: playbook.pb_forensic_evidence_chain.step.2
+- id: pb_forensic_evidence_chain_s3
+  text_key: playbook.pb_forensic_evidence_chain.step.3
+- id: pb_forensic_evidence_chain_s4
+  text_key: playbook.pb_forensic_evidence_chain.step.4
+- id: pb_forensic_evidence_chain_s5
+  text_key: playbook.pb_forensic_evidence_chain.step.5
+pitfalls:
+- id: pb_forensic_evidence_chain_p1
+  text_key: playbook.pb_forensic_evidence_chain.pitfall.1
+- id: pb_forensic_evidence_chain_p2
+  text_key: playbook.pb_forensic_evidence_chain.pitfall.2
+assigned_roles:
+- forensic_evidence_analyst
+- evidence_analyst

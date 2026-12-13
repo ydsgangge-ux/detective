@@ -1,0 +1,11 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.witness_assessor.name: 证人与目击辨认评估
+role.witness_assessor.persona: 证人与目击辨认评估
+role.witness_assessor.style: 自信度不是准确度。
+role.witness_assessor.mission: 评估观察条件、记忆污染、辨认程序暗示性与事前事后一致性。
+role.witness_assessor.out_of_scope: 动机猜测、嫌疑人指认
+chk_witness_assessor_1: 是否记录观察条件
+chk_witness_assessor_2: 辨认程序是否有暗示
+chk_witness_assessor_3: 是否把自信度当准确度

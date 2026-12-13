@@ -1,0 +1,7 @@
+review_status: needs_legal_review
+checks:
+- rights_notification
+- recording
+- interview_duration
+- custody_record
+- expert_qualification

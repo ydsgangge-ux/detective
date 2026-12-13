@@ -1,0 +1,19 @@
+id: cn_criminal
+review_status: needs_legal_review
+stages:
+- code: s1
+  name:
+    zh-CN: 立案
+    en: Filing
+- code: s2
+  name:
+    zh-CN: 侦查
+    en: Investigation
+- code: s3
+  name:
+    zh-CN: 审查起诉
+    en: Prosecution review
+- code: s4
+  name:
+    zh-CN: 审判
+    en: Trial

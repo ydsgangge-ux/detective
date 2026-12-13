@@ -1,0 +1,6 @@
+review_status: draft
+playbook.pb_case_conference.name: 案情会议
+playbook.pb_case_conference.step.1: 独立生成假设
+playbook.pb_case_conference.step.2: 汇合并公开分歧
+playbook.pb_case_conference.step.3: 质询领先假设
+playbook.pb_case_conference.pitfall.1: 提前锚定单一假设

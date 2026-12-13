@@ -1,0 +1,110 @@
+# {{ t['report.title'] }} — {{ case.title }}
+
+- {{ t['report.generated_at'] }}: {{ generated_at }}
+- {{ t['field.jurisdiction'] }}: {{ case.jurisdiction }}
+- {{ t['field.perspective'] }}: {{ case.perspective }}
+- {{ t['field.analysis_lang'] }}: {{ case.analysis_lang }}
+
+> {{ t['disclaimer.analysis'] }}
+
+## {{ t['report.section.summary'] }}
+
+{{ case.question }}
+
+## {{ t['report.section.sources'] }}
+
+| id | {{ t['field.source_title'] }} | {{ t['field.source_type'] }} | {{ t['field.source_lang'] }} | {{ t['col.grade'] }} | sha256 |
+|---|---|---|---|---|---|
+{% for s in sources -%}
+| {{ s.id }} | {{ s.title }} | {{ s.type }} | {{ s.lang }} | {{ s.reliability_grade }} | {{ s.integrity.hash }} |
+{% endfor %}
+
+## {{ t['report.section.timeline'] }}
+
+| {{ t['col.time'] }} | {{ t['col.event'] }} | {{ t['col.evidence'] }} | {{ t['board.status'] }} |
+|---|---|---|---|
+{% for e in events -%}
+| {{ e.time.start }} → {{ e.time.end }} (±{{ e.time.uncertainty_min }}m) | {{ e.what }} | {{ e.time_source|join(',') }} | {{ e.status }} |
+{% endfor %}
+
+{% for c in contradictions -%}
+- `{{ c.id }}` {{ c.type }}: {{ c.between|join(' ↔ ') }}
+{% endfor %}
+
+## {{ t['report.section.hypotheses'] }}
+
+| {{ t['col.hypothesis'] }} | {{ t['report.refutation'] }} | {{ t['board.status'] }} |
+|---|---|---|
+{% for h in stats.ranking -%}
+| {{ h }} | {{ stats.hypotheses[h].refutation_score }} | {{ stats.hypotheses[h].status }} |
+{% endfor %}
+
+{% for cell in cells -%}
+- {{ cell.evidence_id }} × {{ cell.hypothesis_id }} = `{{ cell.rating }}` ({{ cell.diagnosticity }}); {{ cell.rationale }}
+{% endfor %}
+
+## {{ t['report.section.leading'] }}
+
+{% if leading -%}
+- {{ t['report.leading'] }}: {{ leading.title }} [{{ leading.id }}]
+- {{ t['report.confidence'] }}: {{ confidence }} ({{ confidence_basis }})
+{% for ev in leading_evidence -%}
+- [{{ ev.id }}] {{ ev.quote }}
+{% endfor %}
+{% else -%}
+{{ t['report.insufficient'] }}
+{% endif %}
+
+## {{ t['report.section.redteam'] }}
+
+{% for a in attacks -%}
+- `{{ a.id }}` target={{ a.targets|join(',') }} type={{ a.attack_type }}; test={{ a.concrete_test }}; expected={{ a.expected_if_attack_valid }}
+{% endfor %}
+
+## {{ t['tab.legal'] }}
+
+{% if fact_only -%}
+{{ t['legal.fact_only'] }}
+{% elif issues -%}
+{% for issue in issues -%}
+- `{{ issue.id }}` {{ issue.type }} · {{ t['legal.risk'] }}={{ issue.risk_level }}
+  - {{ issue.question }}
+  - {{ t['legal.rule_refs'] }}: {{ issue.rule_refs|join(', ') or t['legal.rule_missing'] }}
+  - {{ t['legal.pro'] }}: {{ issue.pro_arguments|join('；') }}
+  - {{ t['legal.con'] }}: {{ issue.con_arguments|join('；') }}
+{% endfor %}
+{% else -%}
+{{ t['legal.no_issues'] }}
+{% endif %}
+
+## {{ t['report.section.gaps'] }}
+
+| {{ t['col.priority'] }} | {{ t['col.question'] }} | {{ t['col.suggestions'] }} | {{ t['col.hypothesis'] }} |
+|---|---|---|---|
+{% for g in gaps -%}
+| {{ g.priority }} | {{ g.question }} | {{ g.suggested_sources|join('、') }} | {{ g.helps_discriminate|join(',') }} |
+{% endfor %}
+
+## {{ t['report.section.change'] }}
+
+{% for item in change_items -%}
+- {{ item }}
+{% endfor %}
+
+## {{ t['report.section.limits'] }}
+
+- {{ t['notice.machine_translation'] }}
+- {{ t['disclaimer.legal'] }}
+- {{ t['notice.no_key'] }}
+
+## {{ t['report.section.disclaimer'] }}
+
+{{ t['disclaimer.analysis'] }}
+
+{{ t['disclaimer.legal'] }}
+
+## {{ t['report.section.index'] }}
+
+{% for ev in evidence -%}
+- [{{ ev.id }}] {{ ev.source_id }}#{{ ev.locator.page }}:{{ ev.locator.char_start }}-{{ ev.locator.char_end }} — {{ ev.quote }}
+{% endfor %}

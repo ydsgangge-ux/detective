@@ -1,0 +1,11 @@
+review_status: draft
+playbook.pb_admissibility_review.name: Admissibility Review
+playbook.pb_admissibility_review.step.1: Check relevance, authenticity and legality
+  for each item
+playbook.pb_admissibility_review.step.2: Identify procedural defects and exclusion
+  risk
+playbook.pb_admissibility_review.step.3: Give a risk grade, reasons and alternative
+  corroboration paths
+playbook.pb_admissibility_review.pitfall.1: Binary 'certainly admissible/excluded'
+  conclusions
+playbook.pb_admissibility_review.pitfall.2: Reciting statute numbers from memory

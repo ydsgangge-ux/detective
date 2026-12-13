@@ -1,0 +1,8 @@
+review_status: draft
+playbook.pb_mmo_screening.name: Motive/Means/Opportunity Screening
+playbook.pb_mmo_screening.step.1: Assess motive, means and opportunity for each person
+  of interest
+playbook.pb_mmo_screening.step.2: Attach an evidence id to every assessment
+playbook.pb_mmo_screening.step.3: State reasons for exclusion, not only suspicion
+playbook.pb_mmo_screening.pitfall.1: Treating motive as evidence
+playbook.pb_mmo_screening.pitfall.2: Listing suspicion without exclusion reasons

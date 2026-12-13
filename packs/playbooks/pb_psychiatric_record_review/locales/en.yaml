@@ -1,0 +1,14 @@
+review_status: draft
+playbook.pb_psychiatric_record_review.name: Psychiatric Record Review
+playbook.pb_psychiatric_record_review.step.1: Review history, medication and substance
+  use
+playbook.pb_psychiatric_record_review.step.2: Map symptoms to diagnostic criteria,
+  separating symptom from diagnosis
+playbook.pb_psychiatric_record_review.step.3: Assess functioning around the offence
+playbook.pb_psychiatric_record_review.step.4: Screen for malingering with stated limits
+playbook.pb_psychiatric_record_review.step.5: Draw the boundary between medical findings
+  and legal capacity
+playbook.pb_psychiatric_record_review.step.6: List clinical assessments still needed
+playbook.pb_psychiatric_record_review.pitfall.1: Remote diagnosis from case files
+  alone
+playbook.pb_psychiatric_record_review.pitfall.2: Equating a disorder with incapacity

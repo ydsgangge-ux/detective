@@ -1,0 +1,19 @@
+id: pb_admissibility_review
+version: 1.0.0
+name_key: playbook.pb_admissibility_review.name
+category: legal
+structure_only: true
+steps:
+- id: pb_admissibility_review_s1
+  text_key: playbook.pb_admissibility_review.step.1
+- id: pb_admissibility_review_s2
+  text_key: playbook.pb_admissibility_review.step.2
+- id: pb_admissibility_review_s3
+  text_key: playbook.pb_admissibility_review.step.3
+pitfalls:
+- id: pb_admissibility_review_p1
+  text_key: playbook.pb_admissibility_review.pitfall.1
+- id: pb_admissibility_review_p2
+  text_key: playbook.pb_admissibility_review.pitfall.2
+assigned_roles:
+- evidence_law_officer

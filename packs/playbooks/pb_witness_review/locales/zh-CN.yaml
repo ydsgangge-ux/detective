@@ -1,0 +1,6 @@
+review_status: draft
+playbook.pb_witness_review.name: 证人辨认程序审查
+playbook.pb_witness_review.step.1: 记录观察条件（距离/光线/时长/压力）
+playbook.pb_witness_review.step.2: 检查辨认程序暗示性
+playbook.pb_witness_review.step.3: 比对事前描述与事后辨认
+playbook.pb_witness_review.pitfall.1: 把自信度当准确度

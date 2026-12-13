@@ -1,0 +1,8 @@
+review_status: draft
+playbook.pb_case_closure_review.name: Case Closure Review
+playbook.pb_case_closure_review.step.1: Check evidence-chain closure
+playbook.pb_case_closure_review.step.2: List unresolved contradictions
+playbook.pb_case_closure_review.step.3: Check residual risks
+playbook.pb_case_closure_review.step.4: If conditions are unmet, recommend further
+  investigation
+playbook.pb_case_closure_review.pitfall.1: Ignoring gaps in order to close the case

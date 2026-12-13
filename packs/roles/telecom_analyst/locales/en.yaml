@@ -1,0 +1,13 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.telecom_analyst.name: Telecom Analyst
+role.telecom_analyst.persona: Telecom Analyst
+role.telecom_analyst.style: A cell site is an area, not a point; silence periods matter
+  too.
+role.telecom_analyst.mission: Review call detail records, cell-site coverage, GPS/Wi-Fi
+  traces and related numbers.
+role.telecom_analyst.out_of_scope: motive speculation and suspect identification
+chk_telecom_analyst_1: Is cell coverage separated from precise location?
+chk_telecom_analyst_2: Are OTT communications included?
+chk_telecom_analyst_3: Are timestamp time zones consistent?

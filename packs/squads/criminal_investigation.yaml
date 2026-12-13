@@ -1,0 +1,36 @@
+id: criminal_investigation
+version: 1.0.0
+name_key: squad.criminal_investigation.name
+members:
+- lead_investigator
+- evidence_analyst
+- timeline_analyst
+- link_analyst
+- hypothesis_generator
+- ach_evaluator
+- red_team
+- logic_auditor
+- gap_analyst
+- quality_controller
+- interview_analyst
+- evidence_law_officer
+- defense_counsel
+- prosecutor_view
+phases:
+  P5:
+    parallel: true
+    isolate: true
+  P6:
+    generators: 3
+    seats:
+    - seat_strong_a
+    - seat_strong_b
+    - seat_strong_c
+  P8:
+    red_team_rounds: 2
+    defense_prosecution_duel: true
+report_template: reports/criminal_case_v1.md.j2
+required_disclaimers:
+- analysis_not_verdict
+- human_review_required
+- not_legal_advice

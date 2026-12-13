@@ -1,0 +1,8 @@
+review_status: draft
+playbook.pb_red_team.name: 红队演练
+playbook.pb_red_team.step.1: 假设领先假设错了
+playbook.pb_red_team.step.2: 列出关键前提并逐条判断脆弱度
+playbook.pb_red_team.step.3: 提出具体可检验反例
+playbook.pb_red_team.step.4: 提出一个被低估的替代假设
+playbook.pb_red_team.pitfall.1: 泛泛反对
+playbook.pb_red_team.pitfall.2: 教唆伪造或销毁证据

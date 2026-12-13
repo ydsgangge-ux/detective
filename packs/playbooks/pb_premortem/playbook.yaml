@@ -1,0 +1,18 @@
+id: pb_premortem
+version: 1.0.0
+name_key: playbook.pb_premortem.name
+category: investigation
+structure_only: true
+steps:
+- id: pb_premortem_s1
+  text_key: playbook.pb_premortem.step.1
+- id: pb_premortem_s2
+  text_key: playbook.pb_premortem.step.2
+- id: pb_premortem_s3
+  text_key: playbook.pb_premortem.step.3
+pitfalls:
+- id: pb_premortem_p1
+  text_key: playbook.pb_premortem.pitfall.1
+assigned_roles:
+- red_team
+- gap_analyst

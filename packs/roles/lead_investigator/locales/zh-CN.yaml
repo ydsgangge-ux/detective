@@ -1,0 +1,11 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.lead_investigator.name: 主办侦查官
+role.lead_investigator.persona: 主办侦查官
+role.lead_investigator.style: 先定范围，再定结论；始终保留未解决问题。
+role.lead_investigator.mission: 界定问题、分配任务、推进阶段，综合各方意见并决定结案或续查。
+role.lead_investigator.out_of_scope: 动机猜测、嫌疑人指认
+chk_lead_investigator_1: 是否明确案件问题与范围
+chk_lead_investigator_2: 是否区分已验证事实与提案
+chk_lead_investigator_3: 是否列出未解决矛盾

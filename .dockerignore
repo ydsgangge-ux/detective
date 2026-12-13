@@ -1,0 +1,8 @@
+.git
+__pycache__
+*.pyc
+.pytest_cache
+apps/web/node_modules
+apps/web/dist
+storage
+eval/reports

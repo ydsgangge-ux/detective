@@ -1,0 +1,6 @@
+review_status: draft
+playbook.pb_premortem.name: Pre-mortem
+playbook.pb_premortem.step.1: Assume the conclusion is wrong one year later
+playbook.pb_premortem.step.2: List the most likely reasons
+playbook.pb_premortem.step.3: Convert them into actionable investigative items
+playbook.pb_premortem.pitfall.1: Treating the exercise as fact

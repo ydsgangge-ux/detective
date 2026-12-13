@@ -1,0 +1,13 @@
+review_status: draft
+playbook.pb_victimology.name: Victimology Review
+playbook.pb_victimology.step.1: Build the victim's routine, relationships and risk
+  level
+playbook.pb_victimology.step.2: Reconstruct last known movements and last sighting
+playbook.pb_victimology.step.3: Analyze accessibility and symbolic meaning of selection
+playbook.pb_victimology.step.4: Compare commonalities and exceptions across linked
+  cases
+playbook.pb_victimology.step.5: Rule random and acquaintance scenarios in or out with
+  reasons
+playbook.pb_victimology.pitfall.1: Equating high-risk lifestyle with predictability
+  or blame
+playbook.pb_victimology.pitfall.2: Stereotyping from identity labels alone

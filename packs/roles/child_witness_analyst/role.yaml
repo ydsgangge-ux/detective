@@ -1,0 +1,91 @@
+id: child_witness_analyst
+version: 1.0.0
+extends: base_expert
+display:
+  name_key: role.child_witness_analyst.name
+  speaking: true
+identity:
+  persona_key: role.child_witness_analyst.persona
+  style_key: role.child_witness_analyst.style
+mission_key: role.child_witness_analyst.mission
+scope:
+  accepts_sources:
+  - witness_statement
+  - document
+  - scene_report
+  out_of_scope_key: role.child_witness_analyst.out_of_scope
+visibility:
+  sees:
+  - case_card
+  - board_summary
+  - scope_sources
+  hidden_until_phase:
+    hypotheses: P7
+  private_inputs: true
+  isolated_phases:
+  - P5
+  - P6
+  - P7
+methods:
+  playbooks:
+  - pb_child_interview_review
+  frameworks:
+  - ach_rating
+  - uncertainty_ranges
+checklist:
+- chk_child_witness_analyst_1
+- chk_child_witness_analyst_2
+- chk_child_witness_analyst_3
+- chk_child_witness_analyst_4
+- chk_child_witness_analyst_5
+tools:
+  allowed:
+  - case_search
+  - quote_verify
+  forbidden:
+  - web_search
+output_schema: schemas/expert_opinion.json
+output_rules:
+- cite_evidence_id
+- state_cannot_conclude
+- state_uncertainty
+- provide_if_then_prediction
+constraints:
+- no_person_identification
+- no_fabricated_evidence
+- handoff_out_of_scope
+- no_sycophancy
+model:
+  seat: seat_expert_mid
+  temperature: 0.0
+  max_tokens: 2500
+limits:
+  max_turns_per_phase: 3
+  max_context_tokens: 24000
+quality_gates:
+  require_citation_verification: true
+  require_uncertainty_statement: true
+method_spec:
+  steps:
+  - role.child_witness_analyst.method.step.1
+  - role.child_witness_analyst.method.step.2
+  - role.child_witness_analyst.method.step.3
+  - role.child_witness_analyst.method.step.4
+  - role.child_witness_analyst.method.step.5
+  - role.child_witness_analyst.method.step.6
+  conclusion_scale:
+  - cannot_assess
+  - contamination_risk
+  - statement_coherent
+  - statement_supported
+  confidence_ceiling: medium
+  forbidden_inferences:
+  - person_identification
+  - guilt_determination
+  - deception_detection
+  - adult_standard_judgment
+  - remote_diagnosis
+  required_fields:
+  - method_basis
+  - conclusion_level
+  - limitations

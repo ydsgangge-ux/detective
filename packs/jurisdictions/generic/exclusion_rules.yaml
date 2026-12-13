@@ -1,0 +1,5 @@
+review_status: needs_legal_review
+checks:
+- illegal_evidence_exclusion
+- chain_of_custody_gap
+- hearsay_or_equivalent

@@ -1,0 +1,18 @@
+review_status: draft
+playbook.pb_behavioral_profile.name: Behavioral Profile Review
+playbook.pb_behavioral_profile.step.1: Check scene integrity and alteration sources
+playbook.pb_behavioral_profile.step.2: Read the autopsy and record injuries and postmortem
+  behavior
+playbook.pb_behavioral_profile.step.3: 'Complete victimology: why this person, place
+  and time'
+playbook.pb_behavioral_profile.step.4: Classify scene behavior and separate MO from
+  signature
+playbook.pb_behavioral_profile.step.5: Assess planning and organization, allowing
+  for multiple-offender mixed features
+playbook.pb_behavioral_profile.step.6: Derive limited leanings with alternative explanations
+playbook.pb_behavioral_profile.step.7: Output investigative direction, interview question
+  list and validity limits
+playbook.pb_behavioral_profile.pitfall.1: Treating MO as a personality trait
+playbook.pb_behavioral_profile.pitfall.2: Using a profile to identify a specific person
+playbook.pb_behavioral_profile.pitfall.3: Inferring childhood history or personality
+  disorder from the scene

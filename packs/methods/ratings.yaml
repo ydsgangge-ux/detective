@@ -1,0 +1,19 @@
+source_reliability:
+  A: fully_reliable
+  B: usually_reliable
+  C: fairly_reliable
+  D: usually_unreliable
+  E: unreliable
+  F: unknown
+information_credibility:
+  '1': confirmed_independently
+  '2': probably_true
+  '3': possibly_true
+  '4': doubtful
+  '5': unlikely
+  '6': unknown
+confidence:
+- high
+- medium
+- low
+- insufficient

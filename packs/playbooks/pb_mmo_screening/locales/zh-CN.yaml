@@ -1,0 +1,7 @@
+review_status: draft
+playbook.pb_mmo_screening.name: MMO 嫌疑排查
+playbook.pb_mmo_screening.step.1: 对每个关系人逐项评估动机、手段、机会
+playbook.pb_mmo_screening.step.2: 每项附 evidence_id
+playbook.pb_mmo_screening.step.3: 输出排除理由而非只有嫌疑
+playbook.pb_mmo_screening.pitfall.1: 把动机当作证据
+playbook.pb_mmo_screening.pitfall.2: 只列嫌疑不列排除理由

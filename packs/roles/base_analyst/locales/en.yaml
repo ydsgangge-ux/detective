@@ -1,0 +1,12 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.base_analyst.name: Base Analyst
+role.base_analyst.persona: Base Analyst
+role.base_analyst.style: Speak only from the board and verifiable material.
+role.base_analyst.mission: Shared constraints for evidence-first, verifiable citation
+  and permitted abstention.
+role.base_analyst.out_of_scope: out of scope
+chk_base_analyst_1: Are fact and speculation separated?
+chk_base_analyst_2: Is evidence_id cited?
+chk_base_analyst_3: Is uncertainty explicit?

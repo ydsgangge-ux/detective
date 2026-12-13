@@ -1,0 +1,7 @@
+review_status: draft
+playbook.pb_chain_of_custody.name: 物证保管链审查
+playbook.pb_chain_of_custody.step.1: 逐件物证列出提取→封装→移交→检验→存储节点
+playbook.pb_chain_of_custody.step.2: 核对每个节点的签名、时间与记录
+playbook.pb_chain_of_custody.step.3: 标注断档与无法核实环节
+playbook.pb_chain_of_custody.pitfall.1: 把保管链完整当作真实性保证
+playbook.pb_chain_of_custody.pitfall.2: 忽略二次转移

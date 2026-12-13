@@ -1,0 +1,67 @@
+id: red_team
+version: 1.0.0
+extends: base_analyst
+display:
+  name_key: role.red_team.name
+  speaking: true
+identity:
+  persona_key: role.red_team.persona
+  style_key: role.red_team.style
+mission_key: role.red_team.mission
+scope:
+  accepts_sources:
+  - all
+  out_of_scope_key: role.red_team.out_of_scope
+visibility:
+  sees:
+  - case_card
+  - board_summary
+  - scope_sources
+  hidden_until_phase:
+    hypotheses: P7
+  private_inputs: true
+  isolated_phases:
+  - P5
+  - P6
+  - P7
+methods:
+  playbooks:
+  - pb_red_team
+  - pb_premortem
+  - pb_key_assumptions_check
+  frameworks:
+  - ach_rating
+  - uncertainty_ranges
+checklist:
+- chk_red_team_1
+- chk_red_team_2
+- chk_red_team_3
+- chk_red_team_4
+tools:
+  allowed:
+  - case_search
+  - calc
+  - timeline_query
+  forbidden:
+  - web_search
+output_schema: schemas/red_team_report.json
+output_rules:
+- cite_evidence_id
+- state_cannot_conclude
+- state_uncertainty
+- provide_if_then_prediction
+constraints:
+- no_person_identification
+- no_fabricated_evidence
+- handoff_out_of_scope
+- no_sycophancy
+model:
+  seat: seat_strong_b
+  temperature: 0.5
+  max_tokens: 2500
+limits:
+  max_turns_per_phase: 3
+  max_context_tokens: 24000
+quality_gates:
+  require_citation_verification: true
+  require_uncertainty_statement: true

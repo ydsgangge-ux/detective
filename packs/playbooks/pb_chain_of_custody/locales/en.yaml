@@ -1,0 +1,10 @@
+review_status: draft
+playbook.pb_chain_of_custody.name: Chain of Custody Review
+playbook.pb_chain_of_custody.step.1: 'For each item, list the nodes: seizure → packaging
+  → transfer → examination → storage'
+playbook.pb_chain_of_custody.step.2: Check signatures, timestamps and records at every
+  node
+playbook.pb_chain_of_custody.step.3: Flag gaps and unverifiable links
+playbook.pb_chain_of_custody.pitfall.1: Treating a complete chain as a guarantee of
+  authenticity
+playbook.pb_chain_of_custody.pitfall.2: Ignoring secondary transfer

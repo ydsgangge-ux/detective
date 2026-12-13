@@ -1,0 +1,11 @@
+review_status: draft
+playbook.pb_postmortem_review.name: Postmortem Review
+playbook.pb_postmortem_review.step.1: List all postmortem findings with recorded times
+  and convert them into an interval
+playbook.pb_postmortem_review.step.2: Assess cause and manner of death separately
+playbook.pb_postmortem_review.step.3: Map injury patterns to weapon classes
+playbook.pb_postmortem_review.step.4: Check livor, body position and scene consistency
+playbook.pb_postmortem_review.step.5: Cross-check toxicology and histology; list unsupported
+  questions
+playbook.pb_postmortem_review.pitfall.1: Treating death time as an exact moment
+playbook.pb_postmortem_review.pitfall.2: Confusing cause of death with a charge

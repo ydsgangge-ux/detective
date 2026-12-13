@@ -1,0 +1,22 @@
+id: pb_red_team
+version: 1.0.0
+name_key: playbook.pb_red_team.name
+category: investigation
+structure_only: true
+steps:
+- id: pb_red_team_s1
+  text_key: playbook.pb_red_team.step.1
+- id: pb_red_team_s2
+  text_key: playbook.pb_red_team.step.2
+- id: pb_red_team_s3
+  text_key: playbook.pb_red_team.step.3
+- id: pb_red_team_s4
+  text_key: playbook.pb_red_team.step.4
+pitfalls:
+- id: pb_red_team_p1
+  text_key: playbook.pb_red_team.pitfall.1
+- id: pb_red_team_p2
+  text_key: playbook.pb_red_team.pitfall.2
+assigned_roles:
+- red_team
+- ach_evaluator

@@ -1,0 +1,11 @@
+id: ach_rating
+version: 1.0.0
+scale:
+  CC: 2
+  C: 1
+  N: 0
+  I: -1
+  II: -2
+leading_rule: minimum_refutation_score
+diagnosticity: variance_of_ratings_across_hypotheses
+disagreement_policy: preserve_and_escalate

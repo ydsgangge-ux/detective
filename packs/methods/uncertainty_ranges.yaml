@@ -1,0 +1,12 @@
+id: uncertainty_ranges
+version: 1.0.0
+required:
+- interval_start
+- interval_end
+- uncertainty_minutes
+- basis
+confidence_grades:
+- high
+- medium
+- low
+- insufficient

@@ -1,0 +1,15 @@
+source_types:
+- witness_statement
+- suspect_interrogation
+- scene_report
+- autopsy
+- lab_report
+- digital_forensic_report
+- phone_records
+- financial_records
+- cctv_log
+- document
+- email
+- chat_log
+- other
+mapping_policy: structural_only_no_legal_characterization

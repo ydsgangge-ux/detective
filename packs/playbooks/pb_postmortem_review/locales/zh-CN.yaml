@@ -1,0 +1,9 @@
+review_status: draft
+playbook.pb_postmortem_review.name: 尸体检验审查
+playbook.pb_postmortem_review.step.1: 列全尸体现象与记录时间，换算死亡时间区间
+playbook.pb_postmortem_review.step.2: 分开评估死因与死亡方式
+playbook.pb_postmortem_review.step.3: 损伤形态对应致伤物类别
+playbook.pb_postmortem_review.step.4: 核对尸斑、体位与现场一致性
+playbook.pb_postmortem_review.step.5: 核对毒物与病理结果并列出不能支持的问题
+playbook.pb_postmortem_review.pitfall.1: 把死亡时间当精确时刻
+playbook.pb_postmortem_review.pitfall.2: 把死因等同于罪名

@@ -1,0 +1,12 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.base_expert.name: Base Expert
+role.base_expert.persona: Base Expert
+role.base_expert.style: Do not answer beyond the professional boundary.
+role.base_expert.mission: Expert roles see only in-scope material and must hand off
+  out-of-scope questions.
+role.base_expert.out_of_scope: out of scope
+chk_base_expert_1: Is source scope respected?
+chk_base_expert_2: Is handoff marked?
+chk_base_expert_3: Are professional limits stated?

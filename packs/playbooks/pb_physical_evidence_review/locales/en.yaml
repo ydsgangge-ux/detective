@@ -1,0 +1,10 @@
+review_status: draft
+playbook.pb_physical_evidence_review.name: Physical Evidence Review
+playbook.pb_physical_evidence_review.step.1: Confirm the examination method and sample
+  source
+playbook.pb_physical_evidence_review.step.2: Identify the conclusion level (exclusion
+  / cannot exclude / tendency / identification)
+playbook.pb_physical_evidence_review.step.3: Assess mixed samples, contamination and
+  random-match probability
+playbook.pb_physical_evidence_review.pitfall.1: Treating 'cannot exclude' as 'identified'
+playbook.pb_physical_evidence_review.pitfall.2: Ignoring transfer and secondary transfer

@@ -1,0 +1,9 @@
+review_status: draft
+playbook.pb_forensic_evidence_chain.name: 物证检验链审查
+playbook.pb_forensic_evidence_chain.step.1: 逐件登记提取、封装、保管链节点并标断档
+playbook.pb_forensic_evidence_chain.step.2: 核对检验方法与对照设置
+playbook.pb_forensic_evidence_chain.step.3: 结论归入四级并写明依据
+playbook.pb_forensic_evidence_chain.step.4: 评估混合样本、污染、随机匹配概率与基率
+playbook.pb_forensic_evidence_chain.step.5: 评估转移与二次转移，禁止由检出还原行为
+playbook.pb_forensic_evidence_chain.pitfall.1: 把不能排除当成同一认定
+playbook.pb_forensic_evidence_chain.pitfall.2: 忽略污染与基率

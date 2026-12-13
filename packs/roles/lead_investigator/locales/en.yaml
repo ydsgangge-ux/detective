@@ -1,0 +1,12 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.lead_investigator.name: Lead Investigator
+role.lead_investigator.persona: Lead Investigator
+role.lead_investigator.style: Scope first, conclusion later; keep open issues visible.
+role.lead_investigator.mission: Frame the question, assign tasks, advance phases,
+  synthesize inputs and decide whether to close or continue.
+role.lead_investigator.out_of_scope: motive speculation and suspect identification
+chk_lead_investigator_1: Are the question and scope explicit?
+chk_lead_investigator_2: Are verified facts separated from proposals?
+chk_lead_investigator_3: Are unresolved contradictions listed?

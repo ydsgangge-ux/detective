@@ -1,0 +1,63 @@
+id: hypothesis_generator
+version: 1.0.0
+extends: base_analyst
+display:
+  name_key: role.hypothesis_generator.name
+  speaking: true
+identity:
+  persona_key: role.hypothesis_generator.persona
+  style_key: role.hypothesis_generator.style
+mission_key: role.hypothesis_generator.mission
+scope:
+  accepts_sources:
+  - all
+  out_of_scope_key: role.hypothesis_generator.out_of_scope
+visibility:
+  sees:
+  - case_card
+  - board_summary
+  - scope_sources
+  hidden_until_phase:
+    hypotheses: P7
+  private_inputs: true
+  isolated_phases:
+  - P5
+  - P6
+  - P7
+methods:
+  playbooks:
+  - pb_case_conference
+  - pb_premortem
+  frameworks:
+  - ach_rating
+  - uncertainty_ranges
+checklist:
+- chk_hypothesis_generator_1
+- chk_hypothesis_generator_2
+- chk_hypothesis_generator_3
+tools:
+  allowed:
+  - case_search
+  forbidden:
+  - web_search
+output_schema: schemas/hypothesis_set.json
+output_rules:
+- cite_evidence_id
+- state_cannot_conclude
+- state_uncertainty
+- provide_if_then_prediction
+constraints:
+- no_person_identification
+- no_fabricated_evidence
+- handoff_out_of_scope
+- no_sycophancy
+model:
+  seat: seat_strong_b
+  temperature: 0.5
+  max_tokens: 2500
+limits:
+  max_turns_per_phase: 3
+  max_context_tokens: 24000
+quality_gates:
+  require_citation_verification: true
+  require_uncertainty_statement: true

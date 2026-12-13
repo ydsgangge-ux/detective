@@ -1,0 +1,57 @@
+id: base_analyst
+version: 1.0.0
+abstract: true
+display:
+  name_key: role.base_analyst.name
+  speaking: false
+identity:
+  persona_key: role.base_analyst.persona
+  style_key: role.base_analyst.style
+mission_key: role.base_analyst.mission
+scope:
+  accepts_sources:
+  - all
+  out_of_scope_key: role.base_analyst.out_of_scope
+visibility:
+  sees:
+  - case_card
+  - board_summary
+  - scope_sources
+  hidden_until_phase:
+    hypotheses: P7
+  private_inputs: true
+  isolated_phases:
+  - P5
+  - P6
+  - P7
+methods:
+  playbooks: []
+  frameworks:
+  - ach_rating
+  - uncertainty_ranges
+checklist:
+- chk_base_analyst_1
+- chk_base_analyst_2
+- chk_base_analyst_3
+tools:
+  allowed:
+  - case_search
+  forbidden:
+  - web_search
+output_rules:
+- cite_evidence_id
+- state_cannot_conclude
+- state_uncertainty
+- provide_if_then_prediction
+constraints:
+- no_person_identification
+- no_fabricated_evidence
+- handoff_out_of_scope
+- no_sycophancy
+model:
+  seat: seat_expert_mid
+  temperature: 0.1
+  max_tokens: 2000
+quality_gates:
+  require_citation_verification: true
+  require_uncertainty_statement: true

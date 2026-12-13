@@ -1,0 +1,9 @@
+review_status: draft
+playbook.pb_scene_behavior_review.name: 现场行为分析
+playbook.pb_scene_behavior_review.step.1: 确认第一位到场者所见与现场改动
+playbook.pb_scene_behavior_review.step.2: 记录进入/退出、控制、清理、伪装行为
+playbook.pb_scene_behavior_review.step.3: 记录尸体摆放、遮盖与物品取走或遗留
+playbook.pb_scene_behavior_review.step.4: 识别过度伤害与仪式性行为并标注不确定
+playbook.pb_scene_behavior_review.step.5: 把现场放在有条理—无条理连续谱上
+playbook.pb_scene_behavior_review.pitfall.1: 把现场改动当成凶手行为
+playbook.pb_scene_behavior_review.pitfall.2: 忽略共犯造成的混合特征

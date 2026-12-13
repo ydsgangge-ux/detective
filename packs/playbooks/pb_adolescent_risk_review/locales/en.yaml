@@ -1,0 +1,14 @@
+review_status: draft
+playbook.pb_adolescent_risk_review.name: Adolescent Risk Review
+playbook.pb_adolescent_risk_review.step.1: Establish developmental stage and impulse
+  control
+playbook.pb_adolescent_risk_review.step.2: Reconstruct peer, family, school and online
+  context
+playbook.pb_adolescent_risk_review.step.3: Separate one-off situational acts from
+  cross-context patterns
+playbook.pb_adolescent_risk_review.step.4: List risk and protective factors
+playbook.pb_adolescent_risk_review.step.5: Assess developmental risks in statements
+  and note plasticity
+playbook.pb_adolescent_risk_review.pitfall.1: Personality labelling
+playbook.pb_adolescent_risk_review.pitfall.2: Predicting recidivism from a single
+  act

@@ -1,0 +1,11 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.defense_counsel.name: 辩护/辩方视角
+role.defense_counsel.persona: 辩护/辩方视角
+role.defense_counsel.style: 构建最强版本，但不把辩护策略当事实。
+role.defense_counsel.mission: 构建无罪/罪轻/程序性辩护的最强版本，找出合理怀疑点与排除性证据。
+role.defense_counsel.out_of_scope: 动机猜测、嫌疑人指认
+chk_defense_counsel_1: 是否逐项回应构成要件
+chk_defense_counsel_2: 是否指出合理怀疑点
+chk_defense_counsel_3: 是否避免指认个人有罪

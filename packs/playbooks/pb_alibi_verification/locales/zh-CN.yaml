@@ -1,0 +1,10 @@
+review_status: draft
+playbook.pb_alibi_verification.name: 不在场证明核验
+playbook.pb_alibi_verification.step.1: 明确案发时间窗口与不确定区间
+playbook.pb_alibi_verification.step.2: 列出每个时间点与地点
+playbook.pb_alibi_verification.step.3: 寻找独立佐证并评估独立性
+playbook.pb_alibi_verification.step.4: 用代码计算最短可达时间
+playbook.pb_alibi_verification.step.5: 标注无法核实的时段
+playbook.pb_alibi_verification.pitfall.1: 亲属证言的独立性
+playbook.pb_alibi_verification.pitfall.2: 设备在场≠人在场
+playbook.pb_alibi_verification.pitfall.3: 时间戳时区与时钟漂移

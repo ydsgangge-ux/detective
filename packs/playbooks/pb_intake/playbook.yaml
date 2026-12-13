@@ -1,0 +1,19 @@
+id: pb_intake
+version: 1.0.0
+name_key: playbook.pb_intake.name
+category: investigation
+structure_only: true
+steps:
+- id: pb_intake_s1
+  text_key: playbook.pb_intake.step.1
+- id: pb_intake_s2
+  text_key: playbook.pb_intake.step.2
+- id: pb_intake_s3
+  text_key: playbook.pb_intake.step.3
+pitfalls:
+- id: pb_intake_p1
+  text_key: playbook.pb_intake.pitfall.1
+- id: pb_intake_p2
+  text_key: playbook.pb_intake.pitfall.2
+assigned_roles:
+- lead_investigator

@@ -1,0 +1,12 @@
+review_status: draft
+playbook.pb_financial_trace.name: Financial Trace
+playbook.pb_financial_trace.step.1: Build an account-transaction-time ledger with
+  a unified basis
+playbook.pb_financial_trace.step.2: Reconstruct fund paths and mark breakpoints
+playbook.pb_financial_trace.step.3: Identify structuring, aggregation and round-trip
+  patterns
+playbook.pb_financial_trace.step.4: Verify business context and vouchers per transaction
+playbook.pb_financial_trace.step.5: Map to laundering stages without asserting an
+  offence
+playbook.pb_financial_trace.pitfall.1: Judging by amount without business context
+playbook.pb_financial_trace.pitfall.2: Inferring a crime directly from anomalies

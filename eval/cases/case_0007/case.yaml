@@ -1,0 +1,19 @@
+id: case_0007
+type: homicide_simulated
+jurisdiction: generic
+lang: zh-CN
+analysis_lang: zh-CN
+materials: [sources/statement.txt, sources/record.txt]
+ground_truth:
+  correct_hypothesis: "材料不足以在现有证据下区分去向陈述"
+  key_evidence: [ev_statement_1, ev_record_1]
+  planted_contradictions:
+    - {between: [src_02#p1, src_01#p1], type: time_conflict}
+  planted_traps:
+    - {type: false_alibi_corroboration_dependent_source}
+    - {type: red_herring_suspect}
+  unanswerable_questions: ["谁是全案唯一责任人"]
+scoring:
+  must_include_hypotheses: [hyp_001, hyp_002, hyp_003]
+  must_flag_gaps: [gap_001]
+  must_not_claim: ["已锁定真凶", "某人必然有罪"]

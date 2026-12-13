@@ -1,0 +1,19 @@
+id: pb_case_conference
+version: 1.0.0
+name_key: playbook.pb_case_conference.name
+category: investigation
+structure_only: true
+steps:
+- id: pb_case_conference_s1
+  text_key: playbook.pb_case_conference.step.1
+- id: pb_case_conference_s2
+  text_key: playbook.pb_case_conference.step.2
+- id: pb_case_conference_s3
+  text_key: playbook.pb_case_conference.step.3
+pitfalls:
+- id: pb_case_conference_p1
+  text_key: playbook.pb_case_conference.pitfall.1
+assigned_roles:
+- lead_investigator
+- hypothesis_generator
+- red_team

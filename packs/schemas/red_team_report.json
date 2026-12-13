@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "required": [
+    "attacks"
+  ],
+  "properties": {
+    "attacks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "targets",
+          "attack_type",
+          "concrete_test",
+          "expected_if_attack_valid"
+        ],
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attack_type": {
+            "type": "string"
+          },
+          "concrete_test": {
+            "type": "string"
+          },
+          "expected_if_attack_valid": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

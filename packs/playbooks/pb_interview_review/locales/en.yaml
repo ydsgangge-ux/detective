@@ -1,0 +1,10 @@
+review_status: draft
+playbook.pb_interview_review.name: Interview Review
+playbook.pb_interview_review.step.1: Check duration, rest, rights notification and
+  AV recording
+playbook.pb_interview_review.step.2: Identify leading questions
+playbook.pb_interview_review.step.3: Compare statement changes with physical evidence
+playbook.pb_interview_review.step.4: List false-confession risk factors
+playbook.pb_interview_review.pitfall.1: Using microexpressions or polygraph as reasoning
+  basis
+playbook.pb_interview_review.pitfall.2: Ignoring fatigue or juvenile risk

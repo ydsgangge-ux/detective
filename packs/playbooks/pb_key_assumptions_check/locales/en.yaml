@@ -1,0 +1,9 @@
+review_status: draft
+playbook.pb_key_assumptions_check.name: Key Assumptions Check
+playbook.pb_key_assumptions_check.step.1: List the key assumptions the conclusion
+  depends on
+playbook.pb_key_assumptions_check.step.2: Challenge the evidence basis of each assumption
+playbook.pb_key_assumptions_check.step.3: Mark the most fragile assumption and convert
+  it into an investigative item
+playbook.pb_key_assumptions_check.pitfall.1: Checking only supportive assumptions
+playbook.pb_key_assumptions_check.pitfall.2: Ignoring implicit assumptions

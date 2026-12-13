@@ -1,0 +1,6 @@
+review_status: draft
+playbook.pb_premortem.name: 事前验尸
+playbook.pb_premortem.step.1: 假设一年后发现结论错误
+playbook.pb_premortem.step.2: 列出最可能原因
+playbook.pb_premortem.step.3: 转化为可执行的取证项
+playbook.pb_premortem.pitfall.1: 把预演当事实

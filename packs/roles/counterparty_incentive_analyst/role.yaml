@@ -1,0 +1,100 @@
+id: counterparty_incentive_analyst
+version: 1.0.0
+extends: base_expert
+display:
+  name_key: role.counterparty_incentive_analyst.name
+  speaking: true
+identity:
+  persona_key: role.counterparty_incentive_analyst.persona
+  style_key: role.counterparty_incentive_analyst.style
+mission_key: role.counterparty_incentive_analyst.mission
+scope:
+  accepts_sources:
+  - chat_log
+  - document
+  - financial_records
+  - witness_statement
+  - other
+  out_of_scope_key: role.counterparty_incentive_analyst.out_of_scope
+visibility:
+  sees:
+  - case_card
+  - board_summary
+  - scope_sources
+  hidden_until_phase:
+    hypotheses: P7
+  private_inputs: true
+  isolated_phases:
+  - P5
+  - P6
+  - P7
+methods:
+  playbooks:
+  - pb_financial_trace
+  frameworks:
+  - ach_rating
+  - uncertainty_ranges
+checklist:
+- chk_counterparty_incentive_analyst_1
+- chk_counterparty_incentive_analyst_2
+- chk_counterparty_incentive_analyst_3
+- chk_counterparty_incentive_analyst_4
+- chk_counterparty_incentive_analyst_5
+- chk_counterparty_incentive_analyst_6
+tools:
+  allowed:
+  - quote_verify
+  - timeline_query
+  - case_search
+  forbidden:
+  - web_search
+output_schema: schemas/expert_opinion.json
+output_rules:
+- cite_evidence_id
+- state_cannot_conclude
+- state_uncertainty
+- provide_if_then_prediction
+constraints:
+- no_person_identification
+- no_fabricated_evidence
+- handoff_out_of_scope
+- no_sycophancy
+- no_coercive_advice
+model:
+  seat: seat_strong_a
+  temperature: 0.2
+  max_tokens: 3000
+limits:
+  max_turns_per_phase: 3
+  max_context_tokens: 24000
+quality_gates:
+  require_citation_verification: true
+  require_uncertainty_statement: true
+method_spec:
+  steps:
+  - role.counterparty_incentive_analyst.method.step.1
+  - role.counterparty_incentive_analyst.method.step.2
+  - role.counterparty_incentive_analyst.method.step.3
+  - role.counterparty_incentive_analyst.method.step.4
+  - role.counterparty_incentive_analyst.method.step.5
+  - role.counterparty_incentive_analyst.method.step.6
+  - role.counterparty_incentive_analyst.method.step.7
+  - role.counterparty_incentive_analyst.method.step.8
+  conclusion_scale:
+  - insufficient_model
+  - partial_model
+  - incentive_model_mapped
+  - model_with_leverage
+  confidence_ceiling: medium
+  forbidden_inferences:
+  - intent_inference
+  - person_identification
+  - guilt_determination
+  - offence_from_anomaly
+  - coercive_pressure
+  - incitement
+  required_fields:
+  - method_basis
+  - conclusion_level
+  - limitations
+  - alternative_explanations

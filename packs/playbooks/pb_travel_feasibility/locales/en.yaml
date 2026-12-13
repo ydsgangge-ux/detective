@@ -1,0 +1,9 @@
+review_status: draft
+playbook.pb_travel_feasibility.name: Travel Feasibility
+playbook.pb_travel_feasibility.step.1: Identify origin, destination and available
+  time window
+playbook.pb_travel_feasibility.step.2: Compute distance and minimum travel time with
+  code
+playbook.pb_travel_feasibility.step.3: List transport and weather variables
+playbook.pb_travel_feasibility.pitfall.1: Treating feasibility as a conclusion
+playbook.pb_travel_feasibility.pitfall.2: Ignoring time zones and traffic changes

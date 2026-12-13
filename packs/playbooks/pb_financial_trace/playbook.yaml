@@ -1,0 +1,24 @@
+id: pb_financial_trace
+version: 1.0.0
+name_key: playbook.pb_financial_trace.name
+category: investigation
+structure_only: true
+steps:
+- id: pb_financial_trace_s1
+  text_key: playbook.pb_financial_trace.step.1
+- id: pb_financial_trace_s2
+  text_key: playbook.pb_financial_trace.step.2
+- id: pb_financial_trace_s3
+  text_key: playbook.pb_financial_trace.step.3
+- id: pb_financial_trace_s4
+  text_key: playbook.pb_financial_trace.step.4
+- id: pb_financial_trace_s5
+  text_key: playbook.pb_financial_trace.step.5
+pitfalls:
+- id: pb_financial_trace_p1
+  text_key: playbook.pb_financial_trace.pitfall.1
+- id: pb_financial_trace_p2
+  text_key: playbook.pb_financial_trace.pitfall.2
+assigned_roles:
+- financial_forensics_analyst
+- link_analyst

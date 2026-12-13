@@ -1,0 +1,9 @@
+review_status: draft
+playbook.pb_child_interview_review.name: 儿童访谈审查
+playbook.pb_child_interview_review.step.1: 确认年龄、语言能力与来源监控能力
+playbook.pb_child_interview_review.step.2: 还原访谈次数、提问者与问题类型
+playbook.pb_child_interview_review.step.3: 统计封闭式、选项式与诱导性提问
+playbook.pb_child_interview_review.step.4: 评估暗示污染与访谈外讨论
+playbook.pb_child_interview_review.step.5: 区分获取过程可靠性与陈述内部一致性
+playbook.pb_child_interview_review.pitfall.1: 用成人标准判断儿童陈述
+playbook.pb_child_interview_review.pitfall.2: 把前后不一致直接等同于说谎

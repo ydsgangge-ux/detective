@@ -1,0 +1,7 @@
+review_status: draft
+playbook.pb_physical_evidence_review.name: 物证检验结论审查
+playbook.pb_physical_evidence_review.step.1: 确认检验方法与样本来源
+playbook.pb_physical_evidence_review.step.2: 识别结论层级（排除/不能排除/倾向/同一认定）
+playbook.pb_physical_evidence_review.step.3: 评估混合样本、污染与随机匹配概率
+playbook.pb_physical_evidence_review.pitfall.1: 把不能排除当成同一
+playbook.pb_physical_evidence_review.pitfall.2: 忽略转移与二次转移

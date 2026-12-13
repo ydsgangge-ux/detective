@@ -1,0 +1,92 @@
+id: forensic_pathologist
+version: 1.0.0
+extends: base_expert
+display:
+  name_key: role.forensic_pathologist.name
+  speaking: true
+identity:
+  persona_key: role.forensic_pathologist.persona
+  style_key: role.forensic_pathologist.style
+mission_key: role.forensic_pathologist.mission
+scope:
+  accepts_sources:
+  - autopsy
+  - lab_report
+  - scene_report
+  - document
+  out_of_scope_key: role.forensic_pathologist.out_of_scope
+visibility:
+  sees:
+  - case_card
+  - board_summary
+  - scope_sources
+  hidden_until_phase:
+    hypotheses: P7
+  private_inputs: true
+  isolated_phases:
+  - P5
+  - P6
+  - P7
+methods:
+  playbooks:
+  - pb_postmortem_review
+  - pb_physical_evidence_review
+  frameworks:
+  - ach_rating
+  - uncertainty_ranges
+checklist:
+- chk_forensic_pathologist_1
+- chk_forensic_pathologist_2
+- chk_forensic_pathologist_3
+- chk_forensic_pathologist_4
+- chk_forensic_pathologist_5
+tools:
+  allowed:
+  - case_search
+  - calc
+  forbidden:
+  - web_search
+output_schema: schemas/expert_opinion.json
+output_rules:
+- cite_evidence_id
+- state_cannot_conclude
+- state_uncertainty
+- provide_if_then_prediction
+constraints:
+- no_person_identification
+- no_fabricated_evidence
+- handoff_out_of_scope
+- no_sycophancy
+model:
+  seat: seat_expert_mid
+  temperature: 0.0
+  max_tokens: 2500
+limits:
+  max_turns_per_phase: 3
+  max_context_tokens: 24000
+quality_gates:
+  require_citation_verification: true
+  require_uncertainty_statement: true
+method_spec:
+  steps:
+  - role.forensic_pathologist.method.step.1
+  - role.forensic_pathologist.method.step.2
+  - role.forensic_pathologist.method.step.3
+  - role.forensic_pathologist.method.step.4
+  - role.forensic_pathologist.method.step.5
+  - role.forensic_pathologist.method.step.6
+  conclusion_scale:
+  - cannot_conclude
+  - time_range
+  - cause_likely
+  - manner_likely
+  confidence_ceiling: medium
+  forbidden_inferences:
+  - person_identification
+  - guilt_determination
+  - exact_time_of_death
+  - weapon_identification
+  required_fields:
+  - method_basis
+  - conclusion_level
+  - limitations

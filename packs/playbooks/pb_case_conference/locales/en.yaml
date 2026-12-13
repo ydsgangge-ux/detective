@@ -1,0 +1,6 @@
+review_status: draft
+playbook.pb_case_conference.name: Case Conference
+playbook.pb_case_conference.step.1: Generate hypotheses independently
+playbook.pb_case_conference.step.2: Merge and make disagreements explicit
+playbook.pb_case_conference.step.3: Challenge the leading hypothesis
+playbook.pb_case_conference.pitfall.1: Anchoring on a single hypothesis too early

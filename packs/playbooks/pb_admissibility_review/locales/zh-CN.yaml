@@ -1,0 +1,7 @@
+review_status: draft
+playbook.pb_admissibility_review.name: 证据可采性与合法性审查
+playbook.pb_admissibility_review.step.1: 逐证据检查关联性、真实性、合法性
+playbook.pb_admissibility_review.step.2: 识别程序瑕疵与排除风险
+playbook.pb_admissibility_review.step.3: 给出风险等级、理由与替代补强路径
+playbook.pb_admissibility_review.pitfall.1: 输出必然可采/必然排除的二元结论
+playbook.pb_admissibility_review.pitfall.2: 凭记忆给出条文号

@@ -1,0 +1,40 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: detective
+      POSTGRES_USER: detective
+      POSTGRES_PASSWORD: detective
+    volumes:
+      - detective_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U detective -d detective"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: .
+    environment:
+      DETECTIVE_DATABASE_URL: postgresql://detective:detective@db:5432/detective
+      DETECTIVE_API_KEY: ${DETECTIVE_API_KEY:-}
+      DETECTIVE_MODEL_PROVIDER: ${DETECTIVE_MODEL_PROVIDER:-heuristic}
+      DETECTIVE_MODEL_API_KEY: ${DETECTIVE_MODEL_API_KEY:-}
+      DETECTIVE_MODEL_BASE_URL: ${DETECTIVE_MODEL_BASE_URL:-}
+      DETECTIVE_MODEL_NAME: ${DETECTIVE_MODEL_NAME:-}
+    ports:
+      - "8001:8001"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./apps/web
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+
+volumes:
+  detective_pgdata:

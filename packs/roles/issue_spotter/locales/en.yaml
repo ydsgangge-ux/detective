@@ -1,0 +1,12 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.issue_spotter.name: Issue Spotter
+role.issue_spotter.persona: Issue Spotter
+role.issue_spotter.style: An issue must land on a rule, not just an opinion.
+role.issue_spotter.mission: Identify element, procedural, evidentiary, sentencing
+  and civil-liability issues from facts, bound to jurisdiction rules.
+role.issue_spotter.out_of_scope: motive speculation and suspect identification
+chk_issue_spotter_1: Is each issue classified?
+chk_issue_spotter_2: Are controlled rule IDs cited?
+chk_issue_spotter_3: Are both sides argued?

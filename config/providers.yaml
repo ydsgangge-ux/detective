@@ -1,0 +1,145 @@
+# 服务商预设：仅用于设置页快速填充 base_url 与模型候选，不改变运行时协议
+# api_style: openai（默认，走 /chat/completions）| anthropic（走 /messages）
+providers:
+  - id: openai
+    name: { zh: OpenAI, en: OpenAI }
+    api_style: openai
+    base_url: https://api.openai.com/v1
+    console_url: https://platform.openai.com/api-keys
+    key_hint: sk-...
+    models: [gpt-5.5, gpt-5.5-pro, gpt-5.5-mini, gpt-5.4, gpt-5.4-mini, gpt-5.4-nano, gpt-5.3-codex, gpt-5.1, gpt-4.1, gpt-4o, o3, o4-mini]
+
+  - id: anthropic
+    name: { zh: Anthropic Claude, en: Anthropic Claude }
+    api_style: anthropic
+    base_url: https://api.anthropic.com/v1
+    console_url: https://platform.claude.com/
+    key_hint: sk-ant-...
+    models: [claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-opus-4-5, claude-sonnet-4-5, claude-3-7-sonnet-latest, claude-3-5-haiku-latest]
+
+  - id: deepseek
+    name: { zh: DeepSeek, en: DeepSeek }
+    api_style: openai
+    base_url: https://api.deepseek.com/v1
+    console_url: https://platform.deepseek.com/api_keys
+    key_hint: sk-...
+    models: [deepseek-v4-pro, deepseek-v4-flash, deepseek-v4, deepseek-chat, deepseek-reasoner, deepseek-v3.2]
+
+  - id: qwen
+    name: { zh: 通义千问（阿里云百炼）, en: Qwen (DashScope) }
+    api_style: openai
+    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    console_url: https://bailian.console.aliyun.com/
+    key_hint: sk-...
+    models: [qwen4-max, qwen4-plus, qwen4-turbo, qwen3.7-max, qwen3.7-plus, qwen3.7-turbo, qwen3-max, qwen-long, qwen-vl-max]
+
+  - id: kimi
+    name: { zh: Kimi（月之暗面）, en: Kimi (Moonshot) }
+    api_style: openai
+    base_url: https://api.moonshot.cn/v1
+    console_url: https://platform.moonshot.cn/console/api-keys
+    key_hint: sk-...
+    models: [kimi-k2.6, kimi-k2.6-turbo, kimi-k2.5, kimi-k2.5-turbo, kimi-k2-thinking, moonshot-v1-128k, moonshot-v1-32k]
+
+  - id: glm
+    name: { zh: 智谱 GLM, en: Zhipu GLM }
+    api_style: openai
+    base_url: https://open.bigmodel.cn/api/paas/v4
+    console_url: https://open.bigmodel.cn/usercenter/apikeys
+    key_hint: ...
+    models: [glm-5, glm-5-air, glm-5-flash, glm-4.6, glm-4.6-flash, glm-4.5, glm-4.5-air, glm-4-plus]
+
+  - id: doubao
+    name: { zh: 豆包（火山方舟）, en: Doubao (Volcengine Ark) }
+    api_style: openai
+    base_url: https://ark.cn-beijing.volces.com/api/v3
+    console_url: https://console.volcengine.com/ark
+    key_hint: Ark API Key
+    models: [doubao-seed-2-1-pro, doubao-seed-2-1-pro-260628, doubao-seed-2-1-lite, doubao-seed-1-6, doubao-1-5-pro-32k, doubao-1-5-lite-32k]
+
+  - id: mimo
+    name: { zh: 小米 MiMo, en: Xiaomi MiMo }
+    api_style: openai
+    base_url: https://api.xiaomimimo.com/v1
+    console_url: https://platform.xiaomimimo.com/
+    key_hint: sk-...
+    models: [mimo-v2.6-pro, mimo-v2.6-flash, mimo-v2.5]
+
+  - id: hunyuan
+    name: { zh: 腾讯混元（TokenHub）, en: Tencent Hunyuan (TokenHub) }
+    api_style: openai
+    base_url: https://tokenhub.tencentmaas.com/v1
+    console_url: https://console.cloud.tencent.com/tokenhub
+    key_hint: ...
+    models: [hy4, hy4-flash]
+
+  - id: gemini
+    name: { zh: Google Gemini, en: Google Gemini }
+    api_style: openai
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    console_url: https://aistudio.google.com/apikey
+    key_hint: AIza...
+    models: [gemini-3.1-pro-preview, gemini-3.1-flash-preview, gemini-3-pro, gemini-3-flash, gemini-2.5-pro, gemini-2.5-flash]
+
+  - id: minimax
+    name: { zh: MiniMax, en: MiniMax }
+    api_style: openai
+    base_url: https://api.minimax.chat/v1
+    console_url: https://platform.minimaxi.com/
+    key_hint: ...
+    models: [MiniMax-M3, MiniMax-M3-highspeed, MiniMax-M2.7, MiniMax-M2.7-highspeed, MiniMax-Text-01, abab6.5s-chat]
+
+  - id: qianfan
+    name: { zh: 百度文心（千帆）, en: Baidu ERNIE (Qianfan) }
+    api_style: openai
+    base_url: https://qianfan.baidubce.com/v2
+    console_url: https://console.bce.baidu.com/qianfan/
+    key_hint: bce-v3/...
+    models: [ernie-5.0, ernie-4.5-turbo, ernie-4.5, ernie-x1, ernie-4.0-8k]
+
+  - id: siliconflow
+    name: { zh: 硅基流动, en: SiliconFlow }
+    api_style: openai
+    base_url: https://api.siliconflow.cn/v1
+    console_url: https://cloud.siliconflow.cn/account/ak
+    key_hint: sk-...
+    models: [deepseek-ai/DeepSeek-V3.2, deepseek-ai/DeepSeek-R1, Qwen/Qwen3-235B-A22B, moonshotai/Kimi-K2-Instruct, zai-org/GLM-4.5, meta-llama/Llama-3.3-70B-Instruct]
+
+  - id: ollama
+    name: { zh: Ollama（本地）, en: Ollama (local) }
+    api_style: openai
+    base_url: http://127.0.0.1:11434/v1
+    requires_key: false
+    key_hint: ""
+    models: ["llama4:scout", "llama4:maverick", llama3.3, llama3.2, qwen3, qwen2.5, deepseek-r1, gemma3, "mistral-small3.1", phi4, "mixtral:8x7b", llava]
+
+  - id: lmstudio
+    name: { zh: LM Studio（本地）, en: LM Studio (local) }
+    api_style: openai
+    base_url: http://127.0.0.1:1234/v1
+    requires_key: false
+    key_hint: ""
+    models: []
+
+  - id: vllm
+    name: { zh: vLLM（本地）, en: vLLM (local) }
+    api_style: openai
+    base_url: http://127.0.0.1:8000/v1
+    requires_key: false
+    key_hint: ""
+    models: []
+
+  - id: llamacpp
+    name: { zh: llama.cpp（本地）, en: llama.cpp (local) }
+    api_style: openai
+    base_url: http://127.0.0.1:8080/v1
+    requires_key: false
+    key_hint: ""
+    models: []
+
+  - id: custom
+    name: { zh: 自定义 OpenAI 兼容, en: Custom OpenAI-compatible }
+    api_style: openai
+    base_url: ""
+    key_hint: ""
+    models: []

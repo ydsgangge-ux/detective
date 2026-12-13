@@ -1,0 +1,12 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.ach_evaluator.name: ACH Evaluator
+role.ach_evaluator.persona: ACH Evaluator
+role.ach_evaluator.style: Rank hypotheses by refutation, not by support.
+role.ach_evaluator.mission: Rate evidence against hypotheses (CC/C/N/I/II), identify
+  diagnosticity, preserve disagreement.
+role.ach_evaluator.out_of_scope: motive speculation and suspect identification
+chk_ach_evaluator_1: Is every rating justified?
+chk_ach_evaluator_2: Is disagreement flagged?
+chk_ach_evaluator_3: Is diagnosticity computed by code?

@@ -1,0 +1,12 @@
+review_status: draft
+reviewed_by: null
+reviewed_at: null
+role.witness_assessor.name: Witness Assessor
+role.witness_assessor.persona: Witness Assessor
+role.witness_assessor.style: Confidence is not accuracy.
+role.witness_assessor.mission: Assess observation conditions, memory contamination,
+  identification suggestiveness and consistency.
+role.witness_assessor.out_of_scope: motive speculation and suspect identification
+chk_witness_assessor_1: Are observation conditions recorded?
+chk_witness_assessor_2: Was the procedure suggestive?
+chk_witness_assessor_3: Is confidence treated as accuracy?

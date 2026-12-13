@@ -1,0 +1,15 @@
+id: criminal_defense
+version: 1.0.0
+name_key: squad.criminal_defense.name
+extends: criminal_investigation
+members:
+- defense_counsel
+- evidence_law_officer
+- issue_spotter
+- timeline_analyst
+- red_team
+- quality_controller
+required_disclaimers:
+- analysis_not_verdict
+- human_review_required
+- not_legal_advice
