@@ -544,6 +544,13 @@ def add_tokens(case_id: str, tokens: int) -> dict:
     return get_budget(case_id)
 
 
+def reset_budget(case_id: str) -> None:
+    """重跑等于重新分析一遍，预算跟着回到零；单次上限仍然生效。"""
+    with _LOCK, connection() as conn:
+        conn.execute("DELETE FROM budget WHERE case_id=?", (case_id,))
+        conn.commit()
+
+
 def confirm_report(case_id: str, version: int, actor: str) -> dict:
     now = utcnow()
     with _LOCK, connection() as conn:

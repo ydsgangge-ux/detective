@@ -21,6 +21,27 @@
           "hypothesis_id": {
             "type": "string"
           },
+          "hypothesis_title": {
+            "type": "string",
+            "description": "该 hypothesis_id 的标题原文，用于校验格子是否归错假设"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "supports",
+              "neutral",
+              "refutes"
+            ],
+            "description": "这条证据对该假设的方向；rating 应由此字段与 strength 推出"
+          },
+          "strength": {
+            "type": "string",
+            "enum": [
+              "strong",
+              "weak"
+            ],
+            "description": "方向强度：strong 对应 CC/II，weak 对应 C/I"
+          },
           "rating": {
             "type": "string",
             "enum": [

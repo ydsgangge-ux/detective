@@ -1,31 +1,73 @@
 from __future__ import annotations
 
+import re
 import statistics
 from collections import defaultdict
 from typing import Any
 
 RATING_SCORE = {"CC": 2, "C": 1, "N": 0, "I": -1, "II": -2}
 RELIABILITY_WEIGHT = {"A": 1.0, "B": 0.9, "C": 0.75, "D": 0.5, "E": 0.3, "F": 0.2}
+# 证据若无法区分假设，它的打分对排序几乎没有意义，只能占很小权重
+DIAGNOSTICITY_WEIGHT = {"high": 1.0, "medium": 0.5, "low": 0.15}
+
+_REFUTE_TEXT = re.compile(r"反驳|不支持|不符|相悖|矛盾|冲突|无法解释|不一致|削弱|否证|不相容|抵触")
+_SUPPORT_TEXT = re.compile(r"支持|一致|吻合|印证|佐证|符合|确认")
+_STRONG_TEXT = re.compile(r"强烈|直接|完全|决定性|明确|彻底")
+
+
+def _text_direction(text: str) -> str:
+    """从理由文字判断这条证据对该假设的方向。"""
+    refute = bool(_REFUTE_TEXT.search(text))
+    support = bool(_SUPPORT_TEXT.search(text))
+    if refute and not support:
+        return "refutes"
+    if support and not refute:
+        return "supports"
+    return "neutral"
+
+
+def _consistent_rating(rating: str, rationale: str) -> str:
+    """分档与理由方向冲突时，按理由的方向取对假设不利的那一档。
+
+    理由写“强烈反驳”却给出 N，会让根本没被检验的假设免于扣分。
+    合并后的理由会按评估员分段拼接，逐段判断，任一段判定为反驳就按那段定档。
+    """
+    if rating not in RATING_SCORE:
+        return "N"
+    if RATING_SCORE[rating] < 0:
+        return rating
+    segments = [part for part in re.split(r"[|｜]", rationale or "") if part.strip()]
+    refuting = [part for part in segments if _text_direction(part) == "refutes"]
+    if not refuting:
+        return rating
+    return "II" if any(_STRONG_TEXT.search(part) for part in refuting) else "I"
+
+
+def _worst_rating(ratings: list[str]) -> str:
+    return min(ratings, key=lambda r: RATING_SCORE.get(r, 0))
 
 
 def merge_evaluator_cells(cells: list[dict]) -> list[dict]:
-    """Keep evaluator disagreement instead of averaging it away."""
+    """保留评估员分歧并取对假设最不利的一档，而不是取第一条。"""
     groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for cell in cells:
         groups[(cell["evidence_id"], cell["hypothesis_id"])].append(cell)
 
     merged: list[dict] = []
     for (evidence_id, hypothesis_id), group in groups.items():
-        ratings = [c.get("rating", "N") for c in group]
-        disagreement = len(set(ratings)) > 1
-        primary = group[0]
+        raw_ratings = [c.get("rating", "N") for c in group]
+        adjusted = [_consistent_rating(c.get("rating", "N"), str(c.get("rationale") or ""))
+                    for c in group]
+        rating = _worst_rating(adjusted)
         merged.append({
             "id": f"mx_{evidence_id}_{hypothesis_id}",
             "evidence_id": evidence_id,
             "hypothesis_id": hypothesis_id,
-            "rating": primary.get("rating", "N"),
-            "alternative_ratings": sorted(set(ratings)),
-            "disagreement": disagreement,
+            "rating": rating,
+            "alternative_ratings": sorted(set(raw_ratings)),
+            "disagreement": len(set(raw_ratings)) > 1,
+            "rating_conflict": rating not in raw_ratings,
+            "synthetic": all(c.get("synthetic") for c in group),
             "rationale": " | ".join(dict.fromkeys(c.get("rationale", "") for c in group if c.get("rationale"))),
             "rated_by": list(dict.fromkeys(r for c in group for r in (c.get("rated_by") or []))),
         })
@@ -56,26 +98,7 @@ def compute_ach_stats(
         by_hyp[cell["hypothesis_id"]].append(cell)
         by_ev[cell["evidence_id"]].append(cell)
 
-    hypothesis_stats: dict[str, dict[str, Any]] = {}
-    for hyp_id, hyp in hypothesis_by_id.items():
-        rows = by_hyp.get(hyp_id, [])
-        refutation = sum(
-            abs(RATING_SCORE.get(c["rating"], 0)) * weight(c["evidence_id"])
-            for c in rows if RATING_SCORE.get(c["rating"], 0) < 0
-        )
-        support = sum(
-            RATING_SCORE.get(c["rating"], 0) * weight(c["evidence_id"])
-            for c in rows if RATING_SCORE.get(c["rating"], 0) > 0
-        )
-        hypothesis_stats[hyp_id] = {
-            "id": hyp_id,
-            "title": hyp.get("title", hyp_id),
-            "refutation_score": round(refutation, 4),
-            "support_score": round(support, 4),
-            "disagreement_count": sum(1 for c in rows if c.get("disagreement")),
-            "status": "active",
-        }
-
+    # 诊断性要先算，排序只认能区分假设的证据
     diagnosticity: dict[str, dict[str, Any]] = {}
     for ev_id, rows in by_ev.items():
         scores = [RATING_SCORE.get(c["rating"], 0) for c in rows]
@@ -95,7 +118,46 @@ def compute_ach_stats(
             "weight": weight(ev_id),
         }
 
-    ranked = sorted(hypothesis_stats.values(), key=lambda h: (h["refutation_score"], -h["support_score"]))
+    hypothesis_stats: dict[str, dict[str, Any]] = {}
+    for hyp_id, hyp in hypothesis_by_id.items():
+        rows = by_hyp.get(hyp_id, [])
+        refutation = support = 0.0
+        ranked_refutation = ranked_support = 0.0
+        for cell in rows:
+            score = RATING_SCORE.get(cell["rating"], 0)
+            if score == 0:
+                continue
+            w = weight(cell["evidence_id"])
+            diag = DIAGNOSTICITY_WEIGHT.get(
+                diagnosticity.get(cell["evidence_id"], {}).get("grade", "medium"), 0.5
+            )
+            if score < 0:
+                refutation += abs(score) * w
+                ranked_refutation += abs(score) * w * diag
+            else:
+                support += score * w
+                ranked_support += score * w * diag
+        hypothesis_stats[hyp_id] = {
+            "id": hyp_id,
+            "title": hyp.get("title", hyp_id),
+            "refutation_score": round(refutation, 4),
+            "support_score": round(support, 4),
+            "ranked_refutation": round(ranked_refutation, 4),
+            "ranked_support": round(ranked_support, 4),
+            "disagreement_count": sum(1 for c in rows if c.get("disagreement")),
+            "conflict_count": sum(1 for c in rows if c.get("rating_conflict")),
+            # 既没被支持也没被反驳，说明这条假设根本没被检验，不能因此排前面
+            "untested": ranked_support <= 0 and ranked_refutation <= 0,
+            "status": "active",
+        }
+
+    def rank_key(item: dict) -> tuple:
+        # 完全没有支持的假设不能压过有支持的假设；既无支持也无数反驳说明根本没被检验
+        no_support = 0 if item["ranked_support"] > 0 else 1
+        untested = 1 if item["untested"] else 0
+        return (no_support, untested, item["ranked_refutation"], -item["ranked_support"])
+
+    ranked = sorted(hypothesis_stats.values(), key=rank_key)
     if ranked:
         ranked[0]["status"] = "leading"
     return {
@@ -103,5 +165,6 @@ def compute_ach_stats(
         "diagnosticity": diagnosticity,
         "ranking": [h["id"] for h in ranked],
         "leading_hypothesis_id": ranked[0]["id"] if ranked else None,
-        "method": "minimum_refutation_score",
+        "cell_source": "synthetic" if cells and all(c.get("synthetic") for c in cells) else "evaluator",
+        "method": "min_refutation_on_diagnostic_evidence",
     }

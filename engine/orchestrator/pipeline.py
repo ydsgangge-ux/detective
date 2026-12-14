@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import traceback
@@ -37,16 +38,39 @@ async def _speak(run_id: str, role_id: str, utt_id: str, text: str,
     _emit(run_id, "floor_closed", {"pending_user_input": False})
 
 
-def _expert_task(discussion: list[dict]) -> str:
-    """专家复核任务：独立结论 + 对前面发言的回应，形成真正的交叉讨论。"""
-    lines = ["expert_review：先独立复核材料，再回应此前专家的发言。",
+def _expert_task(discussion: list[dict], task: str | None = None) -> str:
+    """第一轮只看材料独立发言；第二轮带上此前发言，允许补充或反驳。"""
+    lines = [task or "expert_review：先独立复核材料，再回应此前专家的发言。",
              "结论必须区分已证实事实、推断与不能得出的内容。"]
     if discussion:
         lines.append("此前专家已按顺序发言：")
         for item in discussion[-6:]:
             lines.append(f"- {item['name']}：{item['text'][:400]}")
-        lines.append("请明确指出你同意或反对其中哪一条判断，并给出你的补充或反驳；不要简单复述别人的结论。")
+        lines.append("根据你的专业给出你的补充或反驳；不要简单复述别人的结论。")
+        lines.append("本轮只写补充或反驳，400 字以内；不要重走方法步骤，也不要重写结论全文。")
     return "\n".join(lines)
+
+
+FIRST_ROUND_TASK = (
+    "expert_review 第一轮：只依据材料与你自己的方法步骤给出结论，"
+    "不要假设或推测其他专家会怎么说。结论 1200 字以内。"
+)
+
+
+def _invoke_concurrently(jobs: list[tuple[str, str, str]]) -> list[dict]:
+    """并发调用模型，结果按传入顺序返回；限 6 个并发，与每分钟 10 次的运行限流留出余量。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run(job: tuple[str, str, str]) -> dict:
+        seat, prompt, case_id = job
+        try:
+            return gateway.invoke(seat, prompt, case_id=case_id)
+        except Exception as exc:  # 单个角色失败不应拖垮整轮
+            log.exception("expert_invoke_failed %s", seat)
+            return {"mode": "error", "result": None, "error": str(exc)}
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return list(pool.map(run, jobs))
 
 
 # ---------------------------------------------------------------------------
@@ -56,6 +80,8 @@ def _expert_task(discussion: list[dict]) -> str:
 
 def start_run(case_id: str, mode: str = "auto", role_ids: list[str] | None = None) -> dict:
     db.clear_case_analysis(case_id)
+    # 预算按案件累计，重跑不清零的话第三次之后会静默降级成 heuristic
+    db.reset_budget(case_id)
     case = db.get_case(case_id) or {}
     selected: list[str] | None = None
     squad_source = "auto"
@@ -86,7 +112,8 @@ def start_run(case_id: str, mode: str = "auto", role_ids: list[str] | None = Non
     }
     db.put_run(run)
     db.audit(case_id, "orchestrator", "run_started",
-             {"run_id": run["id"], "mode": mode, "squad": squad_source, "roles": selected})
+             {"run_id": run["id"], "mode": mode, "squad": squad_source, "roles": selected,
+              "budget_reset": True})
     _emit(run["id"], "squad_selected",
           {"roles": selected, "source": squad_source, "reason": squad_reason})
     _schedule(run["id"])
@@ -247,7 +274,8 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
         role_ids = run_row.get("role_ids") or EXPERT_ROLES
         # 手动点了上场专家的，不再按材料类型过滤，否则选了却不发言
         manual = run_row.get("squad_source") == "manual"
-        discussion: list[dict] = []
+        locale = case.get("analysis_lang", "zh-CN")
+        seats: list[tuple[str, dict, dict]] = []
         for role_id in role_ids:
             role = get_role(role_id)
             if not role:
@@ -257,23 +285,24 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
             accepts = role.get("scope", {}).get("accepts_sources", [])
             if not manual and "all" not in accepts and not any(s["type"] in accepts for s in sources):
                 continue
-            locale = case.get("analysis_lang", "zh-CN")
-            localized = localized_role(role_id, locale)
-            prompt = build_prompt(role_id, case, locale, _board_summary(board),
-                                  _passages(board, evidence_ids),
-                                  _expert_task(discussion))
-            invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_expert_mid"),
-                                        prompt, case_id=case["id"])
+            seats.append((role_id, role, localized_role(role_id, locale)))
+
+        def record(role_id: str, role: dict, localized: dict, invocation: dict,
+                   discussion: list[dict], utt_prefix: str) -> str:
+            """把一次调用落成看板意见；返回可进入讨论流的发言文本。"""
             result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
             citations = [cid for cid in result.get("citations", []) if cid in evidence_ids]
             uncertainty = result.get("uncertainty")
             if uncertainty not in {"high", "medium", "low", "insufficient"}:
                 uncertainty = "insufficient"
+            existing = db.get_board_record(case["id"], "opinion", f"op_{role_id}") or {}
+            summary = str(result.get("summary") or "").strip()
             opinion = {
                 "id": f"op_{role_id}",
                 "role": role_id,
                 "lang": locale,
-                "summary": str(result.get("summary") or localized.get("mission", "")),
+                # 第二轮是补充，不覆盖第一轮的独立结论
+                "summary": summary or existing.get("summary") or localized.get("mission", ""),
                 "cannot_conclude": str(result.get("cannot_conclude") or t.get("opinion.cannot_conclude", "")),
                 "uncertainty": uncertainty,
                 "uncertainty_note": t.get("opinion.uncertainty", ""),
@@ -287,6 +316,10 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
                 "limitations": result.get("limitations"),
                 "invocation": {k: v for k, v in invocation.items() if k != "result"},
             }
+            if utt_prefix == "p5b":
+                opinion["discussion_reply"] = summary
+                if existing.get("summary"):
+                    opinion["summary"] = existing["summary"]
             violations = check_method_output(role, result)
             if violations:
                 opinion["method_audit"] = {"violations": violations, "downgraded": True}
@@ -294,11 +327,37 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
                 opinion["predictions"] = []
                 _emit(run_id, "method_gate", {"role": role_id, "violations": violations})
             db.upsert_board(case["id"], "opinion", opinion)
-            # 专家发言进入事件流，聊天页与圆桌日志才能看到每个人说了什么
-            spoken = opinion["summary"].strip()
-            if spoken and spoken != localized.get("mission", ""):
-                discussion.append({"role": role_id, "name": localized.get("name", role_id), "text": spoken})
-                await _speak(run_id, role_id, f"p5_{role_id}", spoken, opinion["citations"])
+            if not summary:
+                return ""
+            discussion.append({"role": role_id, "name": localized.get("name", role_id), "text": summary})
+            return summary
+
+        # 第一轮：并发。各角色只看材料和自己，不被别人的结论带偏
+        first_jobs = [
+            (role.get("model", {}).get("seat", "seat_expert_mid"),
+             build_prompt(role_id, case, locale, _board_summary(board),
+                          _passages(board, evidence_ids), _expert_task([], FIRST_ROUND_TASK)),
+             case["id"])
+            for role_id, role, _localized in seats
+        ]
+        first_results = _invoke_concurrently(first_jobs) if first_jobs else []
+        discussion: list[dict] = []
+        for (role_id, role, localized), invocation in zip(seats, first_results):
+            spoken = record(role_id, role, localized, invocation, discussion, "p5")
+            if spoken:
+                await _speak(run_id, role_id, f"p5_{role_id}", spoken,
+                             (db.get_board_record(case["id"], "opinion", f"op_{role_id}") or {}).get("citations"))
+
+        # 第二轮：逐个讨论，每人能看到此前所有人（含第一轮结论与本轮回应）
+        for role_id, role, localized in seats:
+            prompt = build_prompt(role_id, case, locale, _board_summary(board),
+                                  _passages(board, evidence_ids), _expert_task(discussion))
+            invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_expert_mid"),
+                                        prompt, case_id=case["id"])
+            spoken = record(role_id, role, localized, invocation, discussion, "p5b")
+            if spoken:
+                await _speak(run_id, role_id, f"p5b_{role_id}", spoken,
+                             (db.get_board_record(case["id"], "opinion", f"op_{role_id}") or {}).get("citations"))
 
         if not case.get("fact_only"):
             for issue in build_issues(case, {**board, "sources": sources}, t, sources):
@@ -422,7 +481,11 @@ def _board_summary(board: dict) -> dict:
         "fact_count": len([c for c in board.get("claim", []) if c.get("kind") == "fact"]),        "evidence_count": len(board.get("evidence", [])),
         "event_count": len(board.get("event", [])),
         "contradictions": [c["id"] for c in board.get("contradiction", [])],
-        "hypotheses": [h["id"] for h in board.get("hypothesis", [])],
+        # 只给 id 会让评估器自己编假设，把理由记到别的假设名下，必须带上标题与一句话陈述
+        "hypotheses": [
+            {"id": h["id"], "title": h.get("title", ""), "statement": str(h.get("statement") or "")[:120]}
+            for h in board.get("hypothesis", [])
+        ],
     }
 
 
@@ -507,24 +570,71 @@ def _hypotheses_with_llm(case: dict, board: dict, t: dict) -> list[dict]:
     return llm_hypotheses if len(llm_hypotheses) >= 3 else fallback
 
 
+_CELL_OBJECT = re.compile(r"\{[^{}]*\}")
+
+
+def _salvage_cells(raw: str) -> list[dict]:
+    """模型输出被截断时把已写完整的格子捞出来，避免整批退回合成矩阵。"""
+    cells: list[dict] = []
+    for chunk in _CELL_OBJECT.findall(raw or ""):
+        try:
+            cell = json.loads(chunk)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(cell, dict) and cell.get("evidence_id") and cell.get("hypothesis_id"):
+            cells.append(cell)
+    return cells
+
+
+def _norm_title(text: str) -> str:    return re.sub(r"[\s\"'“”‘’（）()《》\[\]【】,，。.;；:：]", "", text or "").lower()
+
+
+_JUDGEMENT_RATING = {
+    ("supports", "strong"): "CC",
+    ("supports", "weak"): "C",
+    ("refutes", "strong"): "II",
+    ("refutes", "weak"): "I",
+}
+
+
+def _rating_from_judgement(cell: dict) -> str | None:
+    """先让评估器判方向与强度，再由二者推出档位，避免“理由说反驳、档位给中性”。"""
+    direction = str(cell.get("direction") or "").strip().lower()
+    if direction == "neutral":
+        return "N"
+    if direction not in ("supports", "refutes"):
+        return None
+    strength = str(cell.get("strength") or "").strip().lower()
+    if strength not in ("strong", "weak"):
+        strength = "weak"  # 没写强度时按弱档处理，不放大任何一侧
+    return _JUDGEMENT_RATING[(direction, strength)]
+
+
 def _cells_with_llm(case: dict, board: dict, sources: list[dict]) -> list[dict]:
     fallback = _build_matrix(board)
     if not gateway.is_llm_configured():
         return fallback
     evidence_ids = {e["id"] for e in board.get("evidence", [])}
     hypothesis_ids = {h["id"] for h in board.get("hypothesis", [])}
-    window = _evidence_window(board, 16)
+    titles = {h["id"]: _norm_title(str(h.get("title") or "")) for h in board.get("hypothesis", [])}
+    window = _evidence_window(board, 10)
     locale = case.get("analysis_lang", "zh-CN")
     collected: list[dict] = []
     for evaluator in ("ach_evaluator#1", "ach_evaluator#2"):
         prompt = build_prompt(
             "ach_evaluator", case, locale, _board_summary(board),
             _passages(board, window),
-            "rate every evidence x hypothesis cell as CC/C/N/I/II with a short rationale",
+            "逐格评估：这条证据对该假设是 supports / neutral / refutes，强度 strong 或 weak。"
+            "rating 必须由 direction+strength 推出：supports+strong=CC，supports+weak=C，neutral=N，"
+            "refutes+weak=I，refutes+strong=II。"
+            "hypothesis_title 必须照抄 board_view 里该 hypothesis_id 的标题，不要自己改写。"
+            "只输出 direction 不是 neutral 的格子，每个假设最多 6 格；rationale 不超过 30 字。",
         )
         invocation = gateway.invoke("seat_strong_a", prompt, case_id=case["id"])
         result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
         cells = result.get("cells", [])
+        if not isinstance(cells, list) or not cells:
+            cells = _salvage_cells(str(result.get("raw") or ""))
         if not isinstance(cells, list):
             continue
         for cell in cells:
@@ -532,16 +642,22 @@ def _cells_with_llm(case: dict, board: dict, sources: list[dict]) -> list[dict]:
                 continue
             if cell.get("evidence_id") not in evidence_ids or cell.get("hypothesis_id") not in hypothesis_ids:
                 continue
-            if cell.get("rating") not in {"CC", "C", "N", "I", "II"}:
+            # 标题对不上说明这格评的是另一个假设，整格作废
+            claimed = _norm_title(str(cell.get("hypothesis_title") or ""))
+            own = titles.get(cell["hypothesis_id"], "")
+            if claimed and own and claimed not in own and own not in claimed:
+                continue
+            rating = _rating_from_judgement(cell) or cell.get("rating")
+            if rating not in {"CC", "C", "N", "I", "II"}:
                 continue
             collected.append({
                 "evidence_id": cell["evidence_id"],
                 "hypothesis_id": cell["hypothesis_id"],
-                "rating": cell["rating"],
+                "rating": rating,
                 "rationale": str(cell.get("rationale") or ""),
                 "rated_by": [evaluator],
             })
-    if len(collected) >= max(3, len(window) * len(hypothesis_ids) // 2):
+    if len(collected) >= max(3, len(hypothesis_ids) * 2):
         return merge_evaluator_cells(collected)
     return fallback
 
@@ -570,17 +686,11 @@ def _build_matrix(board: dict) -> list[dict]:
                 "hypothesis_id": hyp_id,
                 "rating": rating,
                 "rationale": f"rating={rating}; tags={','.join(sorted(tags)) or 'none'}",
-                "rated_by": ["ach_evaluator#1"],
+                "rated_by": ["synthetic"],
+                # 模型没给出可用评分时按标签合成的占位矩阵，不能当真实评估结果
+                "synthetic": True,
             })
-    merged = merge_evaluator_cells(cells)
-    # Second independent evaluator for the first few cells; disagreements are kept.
-    for cell in merged[:4]:
-        alternative = "I" if cell["rating"] in ("C", "CC") else "C"
-        cell["alternative_ratings"] = [cell["rating"], alternative]
-        cell["disagreement"] = True
-        cell["rated_by"] = list(dict.fromkeys(cell["rated_by"] + ["ach_evaluator#2"]))
-        cell["rationale"] += f" | ach_evaluator#2={alternative}"
-    return merged
+    return merge_evaluator_cells(cells)
 
 
 def _build_attacks(board: dict, t: dict, lang: str = "zh-CN") -> list[dict]:
@@ -659,6 +769,26 @@ def schedule_answer_all(case_id: str, run_id: str, text: str, role_ids: list[str
                 asyncio.run(_answer(case_id, run_id, text, role_id, reply_to, f"{token}{index:02d}"))
             except Exception:
                 log.exception("answer_failed %s %s", run_id, role_id)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+def schedule_report_refresh(case_id: str, run_id: str, note: str = "") -> None:
+    """@主责角色 要求重新出报告时，用当前看板加用户追加内容重发简报并重渲染报告。"""
+    import threading
+
+    def _worker() -> None:
+        try:
+            case = db.get_case(case_id) or {}
+            run = db.get_run(run_id) or {}
+            locale = case.get("analysis_lang", "zh-CN")
+            t = ui_locale(locale)
+            _generate_briefing(case, _load_board(case_id), run, t, run_id, extra=note)
+            _generate_report(case, _load_board(case_id), t, run_id)
+            _emit(run_id, "report_refreshed", {"note": note[:120]})
+        except Exception as exc:
+            log.exception("report_refresh_failed %s", run_id)
+            _emit(run_id, "report_refresh_failed", {"message": str(exc)})
 
     threading.Thread(target=_worker, daemon=True).start()
 
@@ -751,7 +881,8 @@ def _lead_role_id(run: dict) -> str:
     return ids[0] if ids else "lead_investigator"
 
 
-def _generate_briefing(case: dict, board: dict, run: dict, t: dict, run_id: str) -> None:
+def _generate_briefing(case: dict, board: dict, run: dict, t: dict, run_id: str,
+                       extra: str = "") -> None:
     """由主责角色对外发布侧写简报：四段叙事，正文不出现证据编号。"""
     if not gateway.is_llm_configured():
         return
@@ -776,6 +907,10 @@ def _generate_briefing(case: dict, board: dict, run: dict, t: dict, run_id: str)
         f"案件问题：{case.get('question', '')}",
         "已核实事实（不要引用编号）：\n" + "\n".join(f"- {f}" for f in facts if f),
     ]
+    if extra:
+        blocks.append(
+            "用户追加的内容（尚未核实、未进入证据池，只能作为待核线索，不得当作已证实事实）：" + extra[:800]
+        )
     if leading:
         blocks.append("当前评估最高的情形（供你判断，不要照搬措辞）：" + str(leading.get("statement") or "")[:400])
     if opinions_text:

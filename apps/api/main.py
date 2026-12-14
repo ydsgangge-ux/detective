@@ -310,6 +310,13 @@ def add_source(case_id: str, payload: SourceCreate):
     return source
 
 
+def _wants_report_refresh(text: str) -> bool:
+    """判断这次追问是不是"结合我补充的内容重新出一份报告"。"""
+    if "报告" not in text and "简报" not in text:
+        return False
+    return any(word in text for word in ("重新", "重出", "更新", "再出", "结合", "重写", "补充后"))
+
+
 def _record_source_lang(case_id: str, lang: str, ocr_langs: list[str] | None = None) -> None:
     case = db.get_case(case_id)
     if not case:
@@ -625,20 +632,24 @@ def run_input(case_id: str, run_id: str, payload: UserInput):
         routed_to = ["ach_evaluator", "red_team"]
         effects.append(f"matrix_stale:{stored['id']}")
     elif payload.kind == "question":
-        # @某人 只由该角色回答；@all 全场依次回答；没 @ 就交给刚说完的那位
+        # @某人 只由该角色回答；@all 全场依次回答；没有 @ 就交给主责角色
+        lead_id = pipeline._lead_role_id(run)
         if payload.target_role == "*":
             responders = [role_id for role_id in (run.get("role_ids") or []) if get_role(role_id)] or ["lead_investigator"]
             routed_to = responders
             effects.append("question_routed_all")
             pipeline.schedule_answer_all(case_id, run_id, payload.text, responders, payload.reply_to)
         else:
-            last_speaker = (run.get("roundtable") or [{}])[-1].get("role") if run.get("roundtable") else None
-            responder = payload.target_role or last_speaker or "lead_investigator"
+            responder = payload.target_role or lead_id
             if payload.target_role and not any(r["id"] == payload.target_role for r in list_roles()):
-                responder = "lead_investigator"
+                responder = lead_id
             routed_to = [responder]
             effects.append("question_routed")
             pipeline.schedule_answer(case_id, run_id, payload.text, responder, payload.reply_to)
+            # @主责角色 且明确要报告：用当前看板加这次追加内容重发简报与报告
+            if responder == lead_id and _wants_report_refresh(payload.text):
+                pipeline.schedule_report_refresh(case_id, run_id, payload.text)
+                effects.append("report_refresh_requested")
     elif payload.kind == "directive":
         run.setdefault("directives", []).append(payload.text)
         db.put_run(run)
