@@ -7,6 +7,14 @@
 
 > {{ t['disclaimer.analysis'] }}
 
+{% if briefing and briefing.text %}
+## {{ t['report.section.briefing'] }}
+
+*{{ t['report.briefing.by'] }}{{ briefing.role_name }}*
+
+{{ briefing.text }}
+
+{% endif %}
 ## {{ t['report.section.summary'] }}
 
 {{ case.question }}

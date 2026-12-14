@@ -96,6 +96,8 @@
   "roundtable.pending": "等待你的介入",
   "roundtable.auto_continue": "自动继续",
   "report.title": "案件分析报告",
+  "report.section.briefing": "侧写简报",
+  "report.briefing.by": "发布人：",
   "report.section.summary": "1. 案件概要与分析范围",
   "report.section.sources": "2. 材料清单与来源评级",
   "report.section.timeline": "3. 事实时间线",

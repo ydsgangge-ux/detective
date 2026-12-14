@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import traceback
 
 from .. import db
@@ -369,6 +370,9 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
         return "CONTINUE"
 
     if phase == "P10":
+        board = _load_board(case["id"])
+        run = db.get_run(run_id) or {}
+        _generate_briefing(case, board, run, t, run_id)
         _generate_report(case, _load_board(case["id"]), t, run_id)
         return "CONTINUE"
 
@@ -739,6 +743,85 @@ def _roundtable_speech(case: dict, board: dict, role_id: str,
     return text[:1200], refs
 
 
+def _lead_role_id(run: dict) -> str:
+    """主责角色：优先 lead_investigator，否则取选角顺序里的第一位。"""
+    ids = [role_id for role_id in (run.get("role_ids") or []) if get_role(role_id)]
+    if "lead_investigator" in ids:
+        return "lead_investigator"
+    return ids[0] if ids else "lead_investigator"
+
+
+def _generate_briefing(case: dict, board: dict, run: dict, t: dict, run_id: str) -> None:
+    """由主责角色对外发布侧写简报：四段叙事，正文不出现证据编号。"""
+    if not gateway.is_llm_configured():
+        return
+    role_id = _lead_role_id(run)
+    role = get_role(role_id)
+    if not role:
+        return
+    locale = case.get("analysis_lang", "zh-CN")
+    role_name = localized_role(role_id, locale).get("name", role_id)
+    stats_records = board.get("ach_stat", [])
+    stats = stats_records[0] if stats_records else {}
+    leading = next((h for h in board.get("hypothesis", [])
+                    if h.get("id") == stats.get("leading_hypothesis_id")), None)
+    facts = [str(e.get("what") or e.get("statement") or "")[:120]
+             for e in (board.get("evidence") or [])[:12]]
+    opinions_text = []
+    for item in (board.get("opinion") or [])[:8]:
+        name = localized_role(item.get("role", ""), locale).get("name", item.get("role", ""))
+        opinions_text.append(f"- {name}：{str(item.get('summary') or '')[:350]}")
+    blocks = [
+        f"你是本案主责分析师（{role_name}）。风格要求：{localized_role(role_id, locale).get('style', '')}",
+        f"案件问题：{case.get('question', '')}",
+        "已核实事实（不要引用编号）：\n" + "\n".join(f"- {f}" for f in facts if f),
+    ]
+    if leading:
+        blocks.append("当前评估最高的情形（供你判断，不要照搬措辞）：" + str(leading.get("statement") or "")[:400])
+    if opinions_text:
+        blocks.append("各专家结论：\n" + "\n".join(opinions_text))
+    attacks = board.get("attack") or []
+    if attacks:
+        blocks.append("未解决的分歧：" + "；".join(str(a.get("test") or a.get("type"))[:120] for a in attacks[:4]))
+    gaps = sorted(board.get("gap") or [], key=lambda g: g.get("priority", 3))[:5]
+    if gaps:
+        blocks.append("待补材料：" + "；".join(str(g.get("what") or g.get("mission") or "")[:100] for g in gaps))
+    blocks.append(
+        "请以案情室口头简报的方式写四段自然段，段与段之间空一行：\n"
+        "第一段：发生了什么，两三句讲清已核实的核心事实。\n"
+        "第二段：最可能的情形，一到两个，说明理由，每条带置信词（很可能/可能/无法判断）。\n"
+        "第三段：下一步查什么，按优先级给三到五条具体动作，写清查谁、查什么、查哪份记录。\n"
+        "第四段：边界，现在不能说什么（不得指认个人、不做人格诊断），以及什么新证据会推翻上述判断。"
+    )
+    blocks.append(
+        "硬性要求：不要写小标题、不要分点编号、不要出现“步骤”“现场完整性”“MO”“签名”等方法标签，"
+        "不要出现任何证据或假设编号；总长600至900字；"
+        '只输出 JSON：{"summary": "简报正文，四段之间空一行"}，不要输出其它解释。'
+    )
+    prompt = "\n\n".join(blocks)
+    invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_strong_a"),
+                                prompt, case_id=case["id"])
+    result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
+    text = str(result.get("summary") or result.get("raw") or "").strip()
+    if not text:
+        longer = [v for v in result.values() if isinstance(v, str) and len(v) > 60]
+        text = max(longer, key=len) if longer else ""
+    if not text:
+        return
+    text = re.sub(r"[(（\[【]?\s*(?:ev|hyp|mx|att|gap|iss|src)_[0-9a-zA-Z_]+[)）\]】]?", "", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r"，\s*，", "，", text).strip()
+    run["briefing"] = {"role": role_id, "role_name": role_name, "text": text[:2400]}
+    db.put_run(run)
+    db.upsert_board(case["id"], "briefing", {
+        "id": "briefing_001",
+        "role": role_id,
+        "role_name": role_name,
+        "text": text[:2400],
+    })
+    _emit(run_id, "briefing_ready", {"role": role_id, "role_name": role_name})
+
+
 def _generate_report(case: dict, board: dict, t: dict, run_id: str) -> None:
     stats_records = board.get("ach_stat", [])
     stats = stats_records[0] if stats_records else {
@@ -757,6 +840,7 @@ def _generate_report(case: dict, board: dict, t: dict, run_id: str) -> None:
     payload = {
         "t": t,
         "case": case,
+        "briefing": (board.get("briefing") or [None])[0],
         "sources": db.list_sources(case["id"]),
         "evidence": evidence,
         "events": board.get("event", []),

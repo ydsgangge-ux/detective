@@ -178,8 +178,8 @@ def extract_from_sources(case: dict, sources: list[dict]) -> dict[str, list[dict
         for start, end, sentence in spans:
             if sum(1 for e in evidence if e["source_id"] == source["id"]) >= max_per_source:
                 break
-            if not (TIME_HINT.search(sentence) or PLACE_HINT.search(sentence) or INFERENCE_HINT.search(sentence)):
-                continue
+            # 不再按时空/推论词过滤：角色能看到的只有这里的证据池，一旦整句丢弃就是永久看不见。
+            # 无日期的事实句（转账金额、身份证开房、尸体冻结）和聊天短句都会因此消失，改为全句入池，仅靠长度与条数上限控量。
             quote = sentence.strip()
             if len(quote) < 4:
                 continue

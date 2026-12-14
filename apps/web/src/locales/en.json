@@ -96,6 +96,8 @@
   "roundtable.pending": "Awaiting your intervention",
   "roundtable.auto_continue": "Auto continue",
   "report.title": "Case Analysis Report",
+  "report.section.briefing": "Profile Briefing",
+  "report.briefing.by": "Delivered by: ",
   "report.section.summary": "1. Case overview and scope",
   "report.section.sources": "2. Source inventory and grades",
   "report.section.timeline": "3. Factual timeline",
