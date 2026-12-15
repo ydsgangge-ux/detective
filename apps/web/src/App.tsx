@@ -59,7 +59,14 @@ export default function App() {
     if (!caseId) return
     const [data, latest] = await Promise.all([api.board(caseId), api.latestRun(caseId)])
     setBoard(data)
-    setRun(latest)
+    // 轮询每次都拿到新对象；没有实质变化就沿用旧的，避免视频座位与计时器被反复重建
+    setRun((prev) => (
+      prev && latest
+      && prev.id === latest.id && prev.status === latest.status
+      && prev.phase === latest.phase && prev.cursor === latest.cursor
+        ? prev
+        : latest
+    ))
   }, [])
 
   useEffect(() => {
@@ -90,12 +97,20 @@ export default function App() {
   const active = run && ['running', 'waiting', 'paused'].includes(run.status)
 
   useEffect(() => {
-    if (!active || !run || !selectedId) return
+    if (!active || !selectedId) return
     const timer = window.setInterval(() => {
       loadBoard(selectedId).catch(() => undefined)
     }, 900)
     return () => window.clearInterval(timer)
-  }, [active, run, selectedId, loadBoard])
+  }, [active, selectedId, loadBoard])
+
+  const lastRunId = useRef('')
+  useEffect(() => {
+    if (lastRunId.current === (run?.id || '')) return
+    lastRunId.current = run?.id || ''
+    lastSeq.current = 0
+    setEvents([])
+  }, [run?.id])
 
   useEffect(() => {
     if (!selectedId || !run?.id) return
@@ -105,8 +120,16 @@ export default function App() {
   }, [selectedId, run?.id])
 
   useEffect(() => {
-    if (!run || !selectedId) return
-    const close = subscribe(api.streamUrl(selectedId, run.id), (event) => {
+    // 跑完的 run 不再订阅：后端发完 stream_end 会断开，EventSource 会无限重连并重放全部历史
+    if (!active || !run?.id || !selectedId) return
+    let stop: (() => void) | null = null
+    let closed = false
+    const finish = () => {
+      if (closed) return
+      closed = true
+      stop?.()
+    }
+    stop = subscribe(api.streamUrl(selectedId, run.id, lastSeq.current), (event) => {
       if (typeof event.seq === 'number') lastSeq.current = Math.max(lastSeq.current, event.seq)
       setEvents((current) => {
         const index = current.findIndex((item) => item.seq === event.seq)
@@ -118,11 +141,12 @@ export default function App() {
         return [...current.slice(-400), event]
       })
       if (event.type === 'stream_end' || event.type === 'run_done' || event.type === 'run_failed') {
+        finish()
         loadBoard(selectedId).catch(() => undefined)
       }
     })
-    return close
-  }, [run?.id, selectedId, loadBoard, streamNonce])
+    return finish
+  }, [active, run?.id, selectedId, loadBoard, streamNonce])
 
   const selectedCase = cases.find((item) => item.id === selectedId) || board?.case || null
 

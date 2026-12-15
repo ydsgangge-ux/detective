@@ -422,7 +422,7 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
         return await _roundtable(case, board, run, t, run_id)
 
     if phase == "P9":
-        gaps = _build_gaps(board, t, case.get("analysis_lang", "zh-CN"))
+        gaps = _generate_gaps(case, board, t, run_id)
         for gap in gaps:
             db.upsert_board(case["id"], "gap", gap)
             _emit(run_id, "gap_added", {"id": gap["id"], "priority": gap["priority"]})
@@ -715,6 +715,7 @@ def _build_attacks(board: dict, t: dict, lang: str = "zh-CN") -> list[dict]:
 
 
 def _build_gaps(board: dict, t: dict, lang: str = "zh-CN") -> list[dict]:
+    """模板兜底：模型不可用或返回为空时，至少保证这一节有结构。"""
     stats = board.get("ach_stat", [{}])[0] if board.get("ach_stat") else {}
     hyp_ids = list((stats.get("hypotheses") or {}).keys())[:3] or ["hyp_001", "hyp_002", "hyp_003"]
     high_diagnosticity = any(
@@ -735,6 +736,86 @@ def _build_gaps(board: dict, t: dict, lang: str = "zh-CN") -> list[dict]:
             "translations": {},
         })
     return gaps
+
+
+def _generate_gaps(case: dict, board: dict, t: dict, run_id: str) -> list[dict]:
+    """P9 由 gap_analyst 真正提出缺口；它不参与 P5 发言，但这条流程固定归它。"""
+    lang = case.get("analysis_lang", "zh-CN")
+    fallback = _build_gaps(board, t, lang)
+    role = get_role("gap_analyst")
+    if not role or not gateway.is_llm_configured():
+        return fallback
+
+    evidence_ids = [e["id"] for e in board.get("evidence", [])]
+    hyp_ids = [h["id"] for h in board.get("hypothesis", [])]
+    opinions = []
+    for op in board.get("opinion", []):
+        name = op.get("role_name") or op.get("role") or ""
+        summary = str(op.get("summary") or "")[:300]
+        cannot = str(op.get("cannot_conclude") or "")[:200]
+        opinions.append(f"- {name}：结论要点 {summary}；尚不能得出 {cannot}")
+    hypotheses = [f"- {h['id']}：{h.get('title', '')}（{str(h.get('statement') or '')[:120]}）"
+                  for h in board.get("hypothesis", [])]
+    attacks = [f"- {a.get('attack_type')}：{a.get('concrete_test', '')}" for a in board.get("attack", [])]
+
+    task = "\n".join([
+        "gap_planning：列出本案还要补哪些材料才能真正区分下列假设。",
+        "每条缺口必须写明具体材料名称（例如尸检报告、银行卡逐笔流水、微信登录设备与 IP、冰柜购置发票），"
+        "不要写 case_search 这类内部工具名。",
+        "helps_discriminate 只能填下面出现过的假设 id；priority 只能是 high/medium/low。",
+        "事项控制在 3 到 6 条，按能否推翻领先假设排序。",
+        "各专家结论：\n" + ("\n".join(opinions) or "（无）"),
+        "待区分假设：\n" + ("\n".join(hypotheses) or "（无）"),
+        "红队已提出的检验：\n" + ("\n".join(attacks) or "（无）"),
+        '只输出 JSON：{"gaps": [{"question": "…", "helps_discriminate": ["…"], "suggested_sources": ["…"], "priority": "high"}]}',
+    ])
+    prompt = build_prompt("gap_analyst", case, lang, _board_summary(board),
+                          _passages(board, evidence_ids), task)
+    try:
+        invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_expert_mid"),
+                                    prompt, case_id=case["id"])
+    except Exception as exc:
+        log.exception("gap_invoke_failed")
+        _emit(run_id, "gap_fallback", {"reason": str(exc)[:200]})
+        return fallback
+
+    result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
+    raw = result.get("gaps")
+    if not isinstance(raw, list) or not raw:
+        _emit(run_id, "gap_fallback", {"reason": "empty_result", "mode": invocation.get("mode")})
+        return fallback
+
+    gaps: list[dict] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        question = str(item.get("question") or "").strip()
+        if len(question) < 8 or question in seen:
+            continue
+        seen.add(question)
+        discriminate = [hid for hid in (item.get("helps_discriminate") or []) if hid in hyp_ids]
+        sources = [str(s).strip() for s in (item.get("suggested_sources") or []) if str(s).strip()]
+        priority = item.get("priority") if item.get("priority") in {"high", "medium", "low"} else "medium"
+        gaps.append({
+            "id": f"gap_{len(gaps) + 1:03d}",
+            "question": question[:300],
+            "helps_discriminate": discriminate or hyp_ids[:2],
+            "suggested_sources": sources[:4],
+            "priority": priority,
+            "generated_by": "llm",
+            "legal_note_code": "collection_requires_jurisdictional_procedure",
+            "legal_note_params": {"text_key": "legal_note.collection"},
+            "lang": lang,
+            "translations": {},
+        })
+        if len(gaps) >= 6:
+            break
+    if not gaps:
+        _emit(run_id, "gap_fallback", {"reason": "no_valid_item"})
+        return fallback
+    order = {"high": 0, "medium": 1, "low": 2}
+    return sorted(gaps, key=lambda g: order.get(g["priority"], 1))
 
 
 def schedule_answer(case_id: str, run_id: str, text: str, role_id: str,
