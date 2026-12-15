@@ -79,7 +79,16 @@ def _invoke_concurrently(jobs: list[tuple[str, str, str]]) -> list[dict]:
 
 
 def start_run(case_id: str, mode: str = "auto", role_ids: list[str] | None = None) -> dict:
-    db.clear_case_analysis(case_id)
+    # 有未抽取过的新材料时走增量：保留已抽出的证据与实体，只重算依赖结论的看板
+    state = db.get_board_record(case_id, "intake", "intake_001") or {}
+    done_sources = set(state.get("extracted_sources") or [])
+    pending = [s["id"] for s in db.list_sources(case_id) if s["id"] not in done_sources]
+    incremental = bool(done_sources and pending)
+    if incremental:
+        db.clear_board_kinds(case_id, ["hypothesis", "matrix_cell", "ach_stat", "attack", "opinion",
+                                       "briefing", "gap", "contradiction", "issue"])
+    else:
+        db.clear_case_analysis(case_id)
     # 预算按案件累计，重跑不清零的话第三次之后会静默降级成 heuristic
     db.reset_budget(case_id)
     case = db.get_case(case_id) or {}
@@ -109,13 +118,18 @@ def start_run(case_id: str, mode: str = "auto", role_ids: list[str] | None = Non
         "role_ids": selected,
         "squad_source": squad_source,
         "squad_reason": squad_reason,
+        "incremental": incremental,
+        "new_sources": pending if incremental else [],
     }
     db.put_run(run)
     db.audit(case_id, "orchestrator", "run_started",
              {"run_id": run["id"], "mode": mode, "squad": squad_source, "roles": selected,
-              "budget_reset": True})
+              "budget_reset": True, "incremental": incremental, "new_sources": run["new_sources"]})
     _emit(run["id"], "squad_selected",
           {"roles": selected, "source": squad_source, "reason": squad_reason})
+    if incremental:
+        _emit(run["id"], "incremental_run", {"new_sources": run["new_sources"],
+                                             "kept_evidence": len(db.list_board(case_id, "evidence"))})
     _schedule(run["id"])
     return run
 
@@ -246,7 +260,10 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
         return "CONTINUE"
 
     if phase == "P2":
-        extracted = extract_from_sources(case, sources)
+        run_row = db.get_run(run_id) or {}
+        pending = set(run_row.get("new_sources") or [])
+        targets = [s for s in sources if s["id"] in pending] if run_row.get("incremental") else sources
+        extracted = extract_from_sources(case, targets)
         for kind in ("evidence", "claims", "entities", "events", "relations"):
             board_kind = {"claims": "claim", "entities": "entity", "events": "event", "relations": "relation"}.get(kind, kind)
             for record in extracted[kind]:
@@ -255,6 +272,13 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
                     _emit(run_id, "proposal", {"kind": "evidence", "id": stored["id"], "status": "verified"})
                 else:
                     _emit(run_id, "board_update", {"entity": board_kind, "id": stored["id"], "change": "added"})
+        # 记下已抽取过的来源，下次就能只抽新增的那几份
+        state = db.get_board_record(case["id"], "intake", "intake_001") or {"id": "intake_001"}
+        done = set(state.get("extracted_sources") or []) | {s["id"] for s in targets}
+        db.upsert_board(case["id"], "intake", {**state, "extracted_sources": sorted(done)})
+        if run_row.get("incremental"):
+            _emit(run_id, "incremental_extracted",
+                  {"sources": [s["id"] for s in targets], "evidence": len(extracted["evidence"])})
         return "CONTINUE"
 
     if phase == "P3":
@@ -1047,9 +1071,26 @@ def _generate_report(case: dict, board: dict, t: dict, run_id: str) -> None:
     leading = next((h for h in board.get("hypothesis", []) if h["id"] == leading_id), None)
     evidence = board.get("evidence", [])
     cells = board.get("matrix_cell", [])
-    leading_evidence = [e for e in evidence if any(
-        c.get("evidence_id") == e["id"] and c.get("hypothesis_id") == leading_id for c in cells
-    )][:5] or evidence[:5]
+    by_id = {e["id"]: e for e in evidence}
+    support_rank = {"CC": 0, "C": 1}
+    refute_rank = {"II": 0, "I": 1}
+    support: list[tuple[int, dict]] = []
+    refute: list[tuple[int, dict]] = []
+    for cell in cells:
+        if cell.get("hypothesis_id") != leading_id:
+            continue
+        item = by_id.get(cell.get("evidence_id"))
+        if not item:
+            continue
+        rating = cell.get("rating")
+        if rating in support_rank:
+            support.append((support_rank[rating], item))
+        elif rating in refute_rank:
+            refute.append((refute_rank[rating], item))
+    # 依据要来自对这条假设打支持分的格子，而不是证据窗口里的前几条
+    leading_support = [item for _, item in sorted(support, key=lambda x: x[0])][:5]
+    leading_refute = [item for _, item in sorted(refute, key=lambda x: x[0])][:5]
+    leading_evidence = leading_support or evidence[:5]
     independent = len({e["source_id"] for e in leading_evidence})
     refuted = sum(1 for c in cells if c.get("hypothesis_id") == leading_id and c.get("rating") in ("I", "II"))
     confidence = confidence_from_counts(independent, refuted, 1 if leading else 3)
@@ -1070,6 +1111,7 @@ def _generate_report(case: dict, board: dict, t: dict, run_id: str) -> None:
         "fact_only": bool(case.get("fact_only")),
         "leading": leading,
         "leading_evidence": leading_evidence,
+        "leading_refute": leading_refute,
         "confidence": confidence,
         "confidence_basis": t.get("confidence.basis", ""),
         "change_items": [t.get("change.1", ""), t.get("change.2", "")],

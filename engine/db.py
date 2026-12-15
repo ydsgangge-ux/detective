@@ -573,11 +573,21 @@ def get_report_confirmation(case_id: str, version: int) -> dict | None:
 
 
 def clear_case_analysis(case_id: str) -> None:
-    """Remove derived board records and events before an incremental re-run."""
+    """Remove derived board records and events before a full re-run."""
     with _LOCK, connection() as conn:
         conn.execute("DELETE FROM board WHERE case_id=?", (case_id,))
         conn.execute("DELETE FROM events WHERE run_id IN (SELECT id FROM runs WHERE case_id=?)", (case_id,))
         conn.execute("DELETE FROM runs WHERE case_id=?", (case_id,))
+        conn.commit()
+
+
+def clear_board_kinds(case_id: str, kinds: list[str]) -> None:
+    """只丢掉指定的看板类别，保留已抽取的证据与实体，供增量重跑使用。"""
+    if not kinds:
+        return
+    with _LOCK, connection() as conn:
+        conn.executemany("DELETE FROM board WHERE case_id=? AND kind=?",
+                         [(case_id, kind) for kind in kinds])
         conn.commit()
 
 

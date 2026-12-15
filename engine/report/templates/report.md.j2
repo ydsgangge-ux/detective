@@ -59,6 +59,12 @@
 {% for ev in leading_evidence -%}
 - [{{ ev.id }}] {{ ev.quote }}
 {% endfor %}
+{% if leading_refute -%}
+- {{ t['report.refuted_by'] }}:
+{% for ev in leading_refute -%}
+- [{{ ev.id }}] {{ ev.quote }}
+{% endfor %}
+{% endif -%}
 {% else -%}
 {{ t['report.insufficient'] }}
 {% endif %}

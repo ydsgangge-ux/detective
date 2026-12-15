@@ -111,6 +111,7 @@
   "report.section.index": "Appendix: Citation index",
   "report.generated_at": "Generated at (UTC)",
   "report.leading": "Leading hypothesis",
+  "report.refuted_by": "Weakened by",
   "report.refutation": "Refutation score",
   "report.confidence": "Confidence grade",
   "report.can_change": "Evidence that could change the conclusion",
