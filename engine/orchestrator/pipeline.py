@@ -409,7 +409,7 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
         return "CONTINUE"
 
     if phase == "P8":
-        attacks = _build_attacks(board, t, case.get("analysis_lang", "zh-CN"))
+        attacks = _generate_attacks(case, board, t, run_id)
         for attack in attacks:
             db.upsert_board(case["id"], "attack", attack)
             _emit(run_id, "contradiction_found", {"id": attack["id"], "type": "red_team_attack"})
@@ -735,6 +735,95 @@ def _build_attacks(board: dict, t: dict, lang: str = "zh-CN") -> list[dict]:
             "lang": lang, "translations": {},
         },
     ]
+    return attacks
+
+
+def _generate_attacks(case: dict, board: dict, t: dict, run_id: str) -> list[dict]:
+    """P8 由 red_team 真正提出攻击；它不参与 P5 发言，但这条流程固定归它。"""
+    lang = case.get("analysis_lang", "zh-CN")
+    fallback = _build_attacks(board, t, lang)
+    role = get_role("red_team")
+    if not role or not gateway.is_llm_configured():
+        return fallback
+
+    evidence_ids = [e["id"] for e in board.get("evidence", [])]
+    by_id = {e["id"]: e for e in board.get("evidence", [])}
+    hyp_ids = [h["id"] for h in board.get("hypothesis", [])]
+    stats = (board.get("ach_stat") or [{}])[0]
+    leading_id = stats.get("leading_hypothesis_id") or (hyp_ids[0] if hyp_ids else "")
+    ranking = stats.get("ranking") or hyp_ids
+    hypotheses = "\n".join(
+        f"- {hid}：{next((h.get('title', '') for h in board.get('hypothesis', []) if h['id'] == hid), '')}"
+        + f"（反驳分 {((stats.get('hypotheses') or {}).get(hid) or {}).get('refutation_score', '?')}）"
+        for hid in ranking
+    )
+    support = []
+    for cell in board.get("matrix_cell", []):
+        if cell.get("hypothesis_id") != leading_id or cell.get("rating") not in ("CC", "C"):
+            continue
+        item = by_id.get(cell.get("evidence_id"))
+        if item:
+            support.append(f"- {item['id']}：{str(item.get('quote'))[:160]}")
+    contradictions = "\n".join(
+        f"- {c.get('id')}：{c.get('type')}（{', '.join(str(x) for x in (c.get('between') or []))}）"
+        for c in board.get("contradiction", [])[:6]
+    )
+
+    task = "\n".join([
+        f"red_team：针对当前领先假设 {leading_id} 构造可执行的反驳检验。",
+        "每条攻击必须是一次真实可查的检验（写明查什么、结果如何就说明假设有问题），"
+        "不要写“提请进一步核实”这类空话。",
+        "targets 只能填下面出现过的假设 id；citation 只能填下面出现过的证据 id。",
+        "事项 2 到 4 条，越具体越好。",
+        "假设排序：\n" + (hypotheses or "（无）"),
+        "领先假设所依据的证据：\n" + ("\n".join(support) or "（无）"),
+        "已发现的时间冲突：\n" + (contradictions or "（无）"),
+        '只输出 JSON：{"attacks": [{"targets": ["…"], "attack_type": "…", "concrete_test": "…", '
+        '"expected_if_attack_valid": "…", "citations": ["…"], "strength": "specific"}]}',
+    ])
+    prompt = build_prompt("red_team", case, lang, _board_summary(board),
+                          _passages(board, evidence_ids), task)
+    try:
+        invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_strong_b"),
+                                    prompt, case_id=case["id"])
+    except Exception as exc:
+        log.exception("red_team_invoke_failed")
+        _emit(run_id, "attack_fallback", {"reason": str(exc)[:200]})
+        return fallback
+
+    result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
+    raw = result.get("attacks")
+    if not isinstance(raw, list) or not raw:
+        _emit(run_id, "attack_fallback", {"reason": "empty_result", "mode": invocation.get("mode")})
+        return fallback
+
+    attacks: list[dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        test = str(item.get("concrete_test") or "").strip()
+        expected = str(item.get("expected_if_attack_valid") or "").strip()
+        if len(test) < 10 or len(expected) < 6:
+            continue
+        targets = [hid for hid in (item.get("targets") or []) if hid in hyp_ids] or ([leading_id] if leading_id else [])
+        citations = [cid for cid in (item.get("citations") or []) if cid in evidence_ids]
+        attacks.append({
+            "id": f"atk_{len(attacks) + 1:03d}",
+            "targets": targets,
+            "attack_type": str(item.get("attack_type") or "unspecified")[:60],
+            "concrete_test": test[:400],
+            "expected_if_attack_valid": expected[:300],
+            "strength": "specific",
+            "citations": citations[:4],
+            "generated_by": "llm",
+            "lang": lang,
+            "translations": {},
+        })
+        if len(attacks) >= 4:
+            break
+    if not attacks:
+        _emit(run_id, "attack_fallback", {"reason": "no_valid_item"})
+        return fallback
     return attacks
 
 
