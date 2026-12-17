@@ -1,17 +1,17 @@
 @echo off
-chcp 65001 >nul
-setlocal
+setlocal EnableExtensions
 
+rem All messages are plain ASCII so the script works in any Windows code page.
 echo ============================================
-echo   Detective AI - 停止服务
+echo   Detective AI - Stop services
 echo ============================================
 
 for %%P in (8001 5173) do (
   for /f "tokens=5" %%A in ('netstat -ano ^| findstr ":%%P" ^| findstr "LISTENING"') do (
-    echo [STOP] 端口 %%P  PID %%A
+    echo [STOP] Port %%P  PID %%A
     taskkill /F /PID %%A >nul 2>nul
   )
 )
 
-echo 已停止。
-timeout /t 3 >nul
+echo Done.
+timeout /t 2 >nul

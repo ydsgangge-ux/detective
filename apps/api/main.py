@@ -26,7 +26,7 @@ from engine.ingest.files import UnsupportedFileType, extract_text_from_bytes
 from engine.ingest.parser import SOURCE_TYPES, create_source
 from engine.legal import load_rules, validate_rule_refs
 from engine.orchestrator import pipeline
-from engine.orchestrator.squad import recommend_roles
+from engine.orchestrator.squad import recommend_squad, recommend_roles
 from engine.runtime.roles import (
     _all_role_structures, effective_seat, gateway, get_role, list_playbooks, list_roles,
     list_squads, localized_role, seat_records,
@@ -145,6 +145,7 @@ class TranslationRequest(BaseModel):
 class RunCreate(BaseModel):
     mode: Literal["auto", "collab"] = "auto"
     role_ids: list[str] | None = None
+    web_research: bool | None = None
 
 
 class UserInput(BaseModel):
@@ -390,6 +391,7 @@ def get_board(case_id: str):
         "runs": db.list_runs(case_id),
         "board": grouped,
         "report_version": db.latest_report_version(case_id),
+        "report_versions": db.list_report_versions(case_id),
         "budget": budget_status(case_id),
     }
 
@@ -496,7 +498,7 @@ async def start_run(case_id: str, payload: RunCreate):
     if not db.get_case(case_id):
         raise AppError(NOT_FOUND, {"resource": f"case/{case_id}"}, 404)
     check_rate_limit(case_id)
-    return pipeline.start_run(case_id, payload.mode, payload.role_ids)
+    return pipeline.start_run(case_id, payload.mode, payload.role_ids, payload.web_research)
 
 
 @app.get("/api/cases/{case_id}/squad")
@@ -505,7 +507,8 @@ def get_case_squad(case_id: str):
     case = db.get_case(case_id)
     if not case:
         raise AppError(NOT_FOUND, {"resource": f"case/{case_id}"}, 404)
-    recommended, reason = recommend_roles(case, db.list_sources(case_id))
+    squad = recommend_squad(case, db.list_sources(case_id))
+    recommended = squad.get("role_ids", [])
     locale = case.get("analysis_lang", "zh-CN")
     roles = []
     for role in list_roles():
@@ -519,7 +522,17 @@ def get_case_squad(case_id: str):
             "seat": role.get("model", {}).get("seat", ""),
             "recommended": role_id in recommended,
         })
-    return {"recommended": recommended, "reason": reason, "roles": roles}
+    from engine.tools import web_research
+
+    return {
+        "recommended": recommended,
+        "reason": squad.get("reason", ""),
+        "profile": squad.get("profile", "standard"),
+        "lead_role_id": squad.get("lead_role_id", ""),
+        "reasons": squad.get("reasons", {}),
+        "web_research_available": web_research.web_available(),
+        "roles": roles,
+    }
 
 
 @app.get("/api/cases/{case_id}/runs/{run_id}/events/snapshot")
@@ -605,6 +618,9 @@ def run_input(case_id: str, run_id: str, payload: UserInput):
         raise AppError(NOT_FOUND, {"resource": f"run/{run_id}"}, 404)
 
     db.append_event(run_id, "user_input", {"kind": payload.kind, "text": payload.text})
+    # 用户作为圆桌参与者：发言进入讨论流，后续专家与主责都能看到
+    run = pipeline.append_user_turn(run, payload.kind, payload.text)
+    run_done = run.get("status") == "done"
     routed_to: list[str] = []
     effects: list[str] = []
 
@@ -613,6 +629,13 @@ def run_input(case_id: str, run_id: str, payload: UserInput):
                                "document", payload.lang, payload.text, origin="user_provided")
         routed_to = ["evidence_analyst"]
         effects.append(f"source_added:{source['id']}")
+        if run_done:
+            # 新材料需要重新抽取与评分：走已有的增量重跑，只抽新增来源
+            try:
+                new_run = pipeline.start_run(case_id, run.get("mode", "auto"), run.get("role_ids"))
+                effects.append(f"incremental_rerun:{new_run['id']}")
+            except Exception:
+                effects.append("incremental_rerun_failed")
     elif payload.kind == "assertion":
         note = db.upsert_board(case_id, "note", {
             "id": "note_" + uuid.uuid4().hex[:10], "text": payload.text, "source_code": "user_assertion",
@@ -621,6 +644,10 @@ def run_input(case_id: str, run_id: str, payload: UserInput):
         })
         routed_to = ["evidence_analyst"]
         effects.append(f"note_added:{note['id']}")
+        if run_done:
+            routed_to = [pipeline._lead_role_id(run)]
+            effects.append("lead_revision_scheduled")
+            pipeline.schedule_user_revision(case_id, run_id, "assertion", payload.text)
     elif payload.kind == "hypothesis":
         hypothesis = {
             "id": "hyp_" + uuid.uuid4().hex[:10], "title": payload.text,
@@ -631,30 +658,44 @@ def run_input(case_id: str, run_id: str, payload: UserInput):
         stored = db.upsert_board(case_id, "hypothesis", hypothesis)
         routed_to = ["ach_evaluator", "red_team"]
         effects.append(f"matrix_stale:{stored['id']}")
+        if run_done:
+            routed_to = [pipeline._lead_role_id(run)]
+            effects.append("lead_revision_scheduled")
+            pipeline.schedule_user_revision(case_id, run_id, "hypothesis", payload.text)
     elif payload.kind == "question":
-        # @某人 只由该角色回答；@all 全场依次回答；没有 @ 就交给主责角色
+        # @某人 只由该角色回答；@all 由当前在场角色各答一句；没有 @ 交给主责
         lead_id = pipeline._lead_role_id(run)
-        if payload.target_role == "*":
-            responders = [role_id for role_id in (run.get("role_ids") or []) if get_role(role_id)] or ["lead_investigator"]
-            routed_to = responders
+        squad_ids = [role_id for role_id in (run.get("role_ids") or []) if get_role(role_id)] or [lead_id]
+        target = payload.target_role
+        if target == "*":
+            routed_to = squad_ids
             effects.append("question_routed_all")
-            pipeline.schedule_answer_all(case_id, run_id, payload.text, responders, payload.reply_to)
+            pipeline.schedule_answer_all(case_id, run_id, payload.text, squad_ids, payload.reply_to)
         else:
-            responder = payload.target_role or lead_id
-            if payload.target_role and not any(r["id"] == payload.target_role for r in list_roles()):
+            responder = target or lead_id
+            if target and target not in squad_ids:
+                # 用户 @ 了不在本场名单里的角色时交给主责，避免没人回应
                 responder = lead_id
+                effects.append("target_not_in_squad")
             routed_to = [responder]
             effects.append("question_routed")
-            pipeline.schedule_answer(case_id, run_id, payload.text, responder, payload.reply_to)
-            # @主责角色 且明确要报告：用当前看板加这次追加内容重发简报与报告
-            if responder == lead_id and _wants_report_refresh(payload.text):
-                pipeline.schedule_report_refresh(case_id, run_id, payload.text)
-                effects.append("report_refresh_requested")
+            if run_done and responder == lead_id:
+                # 跑完后点主责：修订研判稿并回应，同时刷新简报与报告
+                effects.append("lead_revision_scheduled")
+                pipeline.schedule_user_revision(case_id, run_id, "question", payload.text)
+            else:
+                pipeline.schedule_answer(case_id, run_id, payload.text, responder, payload.reply_to)
+                if responder == lead_id and _wants_report_refresh(payload.text):
+                    pipeline.schedule_report_refresh(case_id, run_id, payload.text)
+                    effects.append("report_refresh_requested")
     elif payload.kind == "directive":
         run.setdefault("directives", []).append(payload.text)
         db.put_run(run)
         routed_to = [payload.target_role or "lead_investigator", "gap_analyst"]
         effects.append("priority_adjusted")
+        if run_done:
+            effects.append("lead_revision_scheduled")
+            pipeline.schedule_user_revision(case_id, run_id, "directive", payload.text)
     elif payload.kind == "veto" and payload.target_id:
         record = None
         for kind in ("evidence", "claim", "hypothesis", "matrix_cell", "gap"):
@@ -663,6 +704,10 @@ def run_input(case_id: str, run_id: str, payload: UserInput):
                 db.upsert_board(case_id, kind, {**record, "rejected_by_user": True, "veto_reason": payload.text})
                 break
         effects.append(f"rejected:{payload.target_id}" if record else "target_not_found")
+        if run_done and record:
+            routed_to = [pipeline._lead_role_id(run)]
+            effects.append("lead_revision_scheduled")
+            pipeline.schedule_user_revision(case_id, run_id, "veto", payload.text or f"否决 {payload.target_id}")
 
     db.append_event(run_id, "user_input_routed", {"to": routed_to, "effect": effects})
     db.audit(case_id, "user", "roundtable_input", {"kind": payload.kind, "run_id": run_id})
@@ -713,6 +758,24 @@ def confirm_report(case_id: str, version: int | None = None, actor: str = "user"
     result = db.confirm_report(case_id, version, actor)
     db.audit(case_id, actor, "report_confirmed", {"version": version})
     return result
+
+
+@app.post("/api/cases/{case_id}/report/regenerate")
+def regenerate_report(case_id: str, payload: dict | None = None):
+    if not db.get_case(case_id):
+        raise AppError(NOT_FOUND, {"resource": f"case/{case_id}"}, 404)
+    payload = payload or {}
+    runs = db.list_runs(case_id)
+    run_id = payload.get("run_id") or next(
+        (r["id"] for r in runs if r.get("status") == "done"), runs[0]["id"] if runs else None
+    )
+    if not run_id:
+        raise AppError("run_not_found", {"case_id": case_id}, 404)
+    previous = db.latest_report_version(case_id)
+    pipeline.schedule_report_regenerate(case_id, run_id, str(payload.get("note") or ""))
+    db.audit(case_id, "user", "report_regenerate_requested",
+             {"run_id": run_id, "from_version": previous})
+    return {"run_id": run_id, "previous_version": previous, "status": "scheduled"}
 
 
 @app.get("/api/cases/{case_id}/report")

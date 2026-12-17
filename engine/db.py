@@ -442,6 +442,14 @@ def latest_report_version(case_id: str) -> int:
     return int(row["v"])
 
 
+def list_report_versions(case_id: str) -> list[int]:
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT DISTINCT version FROM reports WHERE case_id=? ORDER BY version DESC", (case_id,)
+        ).fetchall()
+    return [int(row["version"]) for row in rows]
+
+
 def put_override(role_id: str, data: dict) -> None:
     with _LOCK, connection() as conn:
         conn.execute(

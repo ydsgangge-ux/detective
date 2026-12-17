@@ -47,6 +47,8 @@ checklist:
 - chk_behavioral_profiler_7
 - chk_behavioral_profiler_8
 - chk_behavioral_profiler_9
+- chk_behavioral_profiler_10
+- chk_behavioral_profiler_11
 tools:
   allowed:
   - case_search
@@ -87,6 +89,8 @@ method_spec:
   - role.behavioral_profiler.method.step.9
   - role.behavioral_profiler.method.step.10
   - role.behavioral_profiler.method.step.11
+  - role.behavioral_profiler.method.step.12
+  - role.behavioral_profiler.method.step.13
   conclusion_scale:
   - cannot_profile
   - trait_lead
@@ -105,3 +109,4 @@ method_spec:
   - conclusion_level
   - limitations
   - alternative_explanations
+  - offender_profile

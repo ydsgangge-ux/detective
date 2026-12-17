@@ -129,6 +129,7 @@ export interface BoardResponse {
   runs: Run[]
   board: Record<string, BoardRecord[]>
   report_version: number
+  report_versions?: number[]
   budget?: BudgetStatus
 }
 

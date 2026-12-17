@@ -277,28 +277,159 @@ def effective_seat(seat_id: str) -> dict:
     }
 
 
+import re
+
+_REFUSAL_TEXT = re.compile(
+    r"request was rejected|considered high risk|content[_ ]?(policy|filter|moderation)|"
+    r"as an ai\b|i can(?:'|no)t assist|i'm sorry,? (?:but )?i can(?:'|no)t|"
+    r"抱歉[，,]?\s*我无法|无法完成(?:该|这个)?请求|内容安全|内容审核|违反.{0,8}(?:政策|规定)",
+    re.IGNORECASE,
+)
+
+
+def looks_like_refusal(text: str) -> bool:
+    """识别模型/服务商返回的拒答或风控提示，避免把它当正文写进报告。"""
+    sample = str(text or "").strip()
+    return bool(sample) and len(sample) <= 800 and bool(_REFUSAL_TEXT.search(sample))
+
+
+def _normalize_json_text(text: str) -> str:
+    cleaned = str(text or "").strip().lstrip("\ufeff")
+    cleaned = re.sub(r"```(?:json|JSON)?\s*", "", cleaned)
+    return cleaned.replace("```", "").strip()
+
+
+def _balanced_json_candidates(text: str) -> list[str]:
+    """扫描出所有顶层配对的 {...} 片段，忽略字符串内的花括号。"""
+    candidates: list[str] = []
+    depth = 0
+    start = -1
+    in_str = False
+    esc = False
+    for index, ch in enumerate(text):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            if depth == 0:
+                start = index
+            depth += 1
+        elif ch == "}":
+            if depth > 0:
+                depth -= 1
+                if depth == 0 and start != -1:
+                    candidates.append(text[start:index + 1])
+                    start = -1
+    return candidates
+
+
+def _close_open_json(text: str) -> str:
+    """尽量把被截断的 JSON 补齐：闭合未结束的字符串与括号，并去掉尾随逗号。"""
+    in_str = False
+    esc = False
+    stack: list[str] = []
+    for ch in text:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            stack.append("}")
+        elif ch == "[":
+            stack.append("]")
+        elif ch in "}]":
+            if stack:
+                stack.pop()
+    fixed = text
+    if in_str:
+        fixed += '"'
+    fixed = re.sub(r"[,:]\s*$", "", fixed)
+    fixed = re.sub(r",\s*([}\]])", r"\1", fixed)
+    return fixed + "".join(reversed(stack))
+
+
+def _loads_json_candidate(candidate: str) -> Any:
+    """加载候选 JSON：容忍尾随逗号、截断与多包一层文本的情况。"""
+    attempts = [candidate]
+    trimmed = re.sub(r",\s*([}\]])", r"\1", candidate)
+    if trimmed != candidate:
+        attempts.append(trimmed)
+    for attempt in attempts:
+        try:
+            return json.loads(attempt)
+        except (json.JSONDecodeError, ValueError):
+            pass
+    # 截断修复：先补全未闭合部分，再从后往前砍掉不完整的尾部元素
+    repaired = _close_open_json(trimmed)
+    try:
+        return json.loads(repaired)
+    except (json.JSONDecodeError, ValueError):
+        pass
+    index = trimmed.rfind(",")
+    while index > 0:
+        try:
+            return json.loads(_close_open_json(trimmed[:index]))
+        except (json.JSONDecodeError, ValueError):
+            index = trimmed.rfind(",", 0, index)
+    return None
+
+
 def _parse_json_content(content: str) -> dict:
-    """容错解析模型输出：去掉 ```json 围栏，必要时截取最外层花括号再试一次。"""
-    text = content.strip()
-    if text.startswith("```"):
-        body = text[3:]
-        if body.lower().startswith("json"):
-            body = body[4:]
-        text = body.split("```")[0].strip()
+    """容错解析模型输出：去围栏、从散文里挑 JSON、修尾随逗号与截断、兼容裸数组。"""
+    text = _normalize_json_text(content)
+    if not text:
+        return {"raw": content}
     try:
         parsed = json.loads(text)
-        return parsed if isinstance(parsed, dict) else {"raw": content}
-    except json.JSONDecodeError:
+        if isinstance(parsed, dict):
+            return parsed
+        if isinstance(parsed, list):
+            return {"cells": parsed}
+    except (json.JSONDecodeError, ValueError):
         pass
-    start, end = text.find("{"), text.rfind("}")
-    if start != -1 and end > start:
-        try:
-            parsed = json.loads(text[start:end + 1])
-            if isinstance(parsed, dict):
-                return parsed
-        except json.JSONDecodeError:
-            pass
+    candidates = _balanced_json_candidates(text)
+    for candidate in sorted(candidates, key=len, reverse=True):
+        parsed = _loads_json_candidate(candidate)
+        if isinstance(parsed, dict):
+            return parsed
+        if isinstance(parsed, list):
+            return {"cells": parsed}
+    # 没有完整配对括号时，按截断 JSON 再试一次
+    start = text.find("{")
+    if start != -1:
+        parsed = _loads_json_candidate(text[start:])
+        if isinstance(parsed, dict):
+            return parsed
+        if isinstance(parsed, list):
+            return {"cells": parsed}
     return {"raw": content}
+
+
+def _refusal_reason(parsed: Any) -> str | None:
+    """只有在解析结果就是拒答文本时才判为拒答，不误伤正常内容。"""
+    if not isinstance(parsed, dict):
+        return None
+    keys = set(parsed.keys())
+    if keys <= {"raw", "error"}:
+        text = str(parsed.get("raw") or parsed.get("error") or "")
+        return text if looks_like_refusal(text) else None
+    if keys <= {"summary", "raw"}:
+        text = str(parsed.get("summary") or "")
+        return text if looks_like_refusal(text) else None
+    return None
 
 
 class ModelGateway:
@@ -419,6 +550,10 @@ class ModelGateway:
             db.audit(case_id, "model_gateway", "model_called",
                      {"seat": seat, "model": model,
                       "redacted": bool(mapping), "tokens_estimated": estimate_tokens(prompt)})
+        refusal = _refusal_reason(parsed)
+        if refusal:
+            return {"mode": "error", "seat": seat, "model": model, "result": None,
+                    "note": "model_refused", "error": refusal[:300], "budget": budget}
         return {"mode": "llm", "seat": seat, "model": model,
                 "result": parsed, "budget": budget, "redacted": bool(mapping)}
 
@@ -464,6 +599,10 @@ class ModelGateway:
             db.audit(case_id, "model_gateway", "model_called",
                      {"seat": seat, "model": model,
                       "redacted": bool(mapping), "tokens_estimated": estimate_tokens(prompt)})
+        refusal = _refusal_reason(parsed)
+        if refusal:
+            return {"mode": "error", "seat": seat, "model": model, "result": None,
+                    "note": "model_refused", "error": refusal[:300], "budget": budget}
         return {"mode": "llm", "seat": seat, "model": model,
                 "result": parsed, "budget": budget, "redacted": bool(mapping)}
 

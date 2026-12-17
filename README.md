@@ -1,8 +1,93 @@
-# Detective（侦探）案件分析板
+# Detective 侦探 · 案件分析板
 
-按 `侦探_项目开发文档 (2).md` 实现的**可运行 MVP 纵向切片**：覆盖阶段 0～3 的核心能力、阶段 5 的法律争点骨架与阶段 6 的报告导出，聚焦刑事案卷的侦查/法律双视角分析。
+**Evidence before story · 假设可被推翻**
 
-## 快速启动
+[English README](README.en.md)
+
+Detective 是一个开源的多角色 AI 分析与协作决策系统。它不满足于“一个问题、一段回复”：先把材料变成可核验的证据，再让不同专业背景的专家分别分析、互相质疑、逐轮修订，最后由主责分析师形成一份能被追问、能被推翻、也能版本对比的总结报告。
+
+它既能用于**案件调查与推理复盘**，也能用于**婚恋风险识别、教育决策、创业取舍、合同与纠纷评估**等日常和商业问题。
+
+![圆桌群聊](docs/screenshots/01-roundtable-chat.png)
+
+## 界面预览
+
+| 3D 专家圆桌 | 假设矩阵（ACH） |
+| --- | --- |
+| ![3D 桌面视图](docs/screenshots/02-table-view.png) | ![假设矩阵](docs/screenshots/03-board-matrix.png) |
+
+| 报告版本与“结合追问重出报告” |
+| --- |
+| ![报告版本](docs/screenshots/04-report-versions.png) |
+
+## 它解决什么问题
+
+- **单一模型容易“一本正经地编”**：Detective 把结论拆成已核实事实、推断与待查项，重要判断要带 `evidence_id`。
+- **多角色聊天常常变成角色扮演**：这里的每位专家都有方法步骤、输出约束与检查清单，发言要接受质量门禁和主责质证。
+- **“总结报告”只是复述发言**：主责分析师维护一份**研判稿**，可以采纳也可以不采纳专家意见，采纳与不采纳都留痕；后续追问会继续修订它。
+- **简单问题被复杂流程拖慢**：系统会自动判断问题属于**轻咨询 / 标准分析 / 深度调查**，日常问题只上两位通用专家，不硬套法医、控方、辩方。
+- **答案是一次性的**：分析结束后你仍可以 `@专家` 或 `@所有人` 追问，也可以一键**结合追问重出报告**，旧版本原样保留。
+
+## 适用场景
+
+| 场景 | 示例 | 推荐配置 |
+| --- | --- | --- |
+| 日常决策与咨询 | 孩子成绩不好要不要报补习班？在成都开面馆怎么样？ | 综合风险建议师 + 通用质量管理评估师（轻咨询） |
+| 风险识别与防止损 | 付彩礼前能发现哪些骗婚信号？投资/合作前有哪些红线？ | 综合风险建议师主责 + 领域专家 + 证据分析师 |
+| 纠纷与方案评估 | 彩礼是否该退、合同争议怎么处理、服务流程哪里出问题 | 通用质量管理评估师 + 风险建议师 + 法律/财务角色 |
+| 案件调查与推理复盘 | 失踪、系列案件、劫持、诈骗、陈述真伪核查 | 主办侦查官主责 + 法医/行为侧写/时间线/证据/地理/通信等 |
+| 研究与写作辅助 | 多份材料交叉验证、访谈记录分析、时间线校验 | 按材料自动触发相应领域角色 |
+
+## 核心工作方式
+
+1. **提问与材料**：新建案件，输入问题，上传文本、Markdown、PDF 或 DOCX 材料，材料保留原文、哈希与可信度评级。
+2. **问题分诊与角色推荐**：系统自动判断问题类型，给出主责角色、推荐专家组合与理由；你可以接受推荐，也可以自行增删。
+3. **联网资料员（可选）**：轻咨询/标准分析在配置凭证后会自动检索公开资料（政策、本地成本、行业数据、风险案例），筛选权威来源并抓取正文，作为外部参考进入分析。
+4. **专家独立分析 + 圆桌讨论**：第一轮并发独立发言；第二轮只针对主责研判稿提出补充、纠正或反对；没有补充的角色可以直接跳过，主责必须发言。
+5. **主责研判稿迭代**：主责分析师不是“文员总结”，而是逐轮维护一份可修订的研判稿，明确吸收什么、拒绝什么、为什么。
+6. **质证与红队**：
+   - 轻咨询：通用质量管理评估师对研判稿做一次质量审查；
+   - 标准/深度：红队攻击、控方视角、辩方视角三路并发，再由主责在圆桌最后修订研判稿。
+7. **竞争假设与 ACH 矩阵**：标准/深度分析会生成至少 3 个竞争假设，由两位评估员逐条证据打分（支持/反驳/中性），保留分歧、按诊断性加权排序，并输出缺口清单。P7 覆盖全部证据，不再只抽样前 10 条。
+8. **报告与后续追问**：生成侧写简报、主责研判稿、专家意见、假设矩阵、红队攻击、法律争点、缺口与引用附录；输出 Markdown / PDF / DOCX（导出前需人工确认）。分析结束后仍可 `@场上角色` 追问；报告支持**版本对比**和**结合追问重出新版本**。
+
+## 专家角色库
+
+内置 **31 个可上场角色**（另有 3 个抽象基类），覆盖：
+
+- **通用决策与质量**：综合风险建议师、通用质量管理评估师、逻辑审计官
+- **核心侦查**：主办侦查官、行为侧写师、证据分析师、时间线分析师、关系/链接分析师
+- **法医与物证**：法医病理学家、法医物证分析师、司法精神科医师
+- **人员与陈述**：访谈分析师、证人评估师、陈述/情绪分析师、儿童证人分析师、未成年人风险分析师
+- **领域专家**：财务鉴证分析师、交易对手激励分析师、通信分析师、地理分析师、涉外/关系沟通分析师
+- **法律与质证**：法律争点识别、证据法务官、控方视角、辩方视角、红队、质量质控官、缺口分析师、假设生成师、ACH 评估员
+- **资料支持**：联网资料员（DeepSeek Search / Fetch）
+
+角色采用 `role.yaml`（结构）与 locale 文件（文案）分离，方便新增角色或替换语言。
+
+## 报告长什么样
+
+报告不是把每个人的发言拼在一起，而是包含：
+
+- **侧写简报**：回答“现在最可能是什么、为什么、下一步怎么做、什么情况下结论会被推翻”；
+- **主责研判稿**：带版本号、采纳/不采纳的专家意见及理由；
+- **联网资料**：外部参考来源、发布日期、权威性与链接；
+- **专家意见**：各角色的完整方法与结论；
+- **假设排行与依据**：支持/削弱证据的评分、理由与原文摘录；
+- **红队攻击、法律争点、缺口清单**；
+- **附录**：完整评分矩阵与引用索引；
+- **多版本**：旧版本永久保留，可切换查看、单独确认与导出。
+
+## 快速开始
+
+### 方式一：Windows 一键安装与启动
+
+- 首次使用可先双击 `install.bat`：自动检测 Python / Node.js，安装后端 Python 依赖与前端 npm 依赖，并构建前端生产包；全部脚本信息使用纯英文 ASCII 输出，避免不同电脑代码页乱码。
+- 然后双击 `start.bat`：如果检测到依赖缺失会自动调用 `install.bat` 安装，再启动后端与前端并打开浏览器；`stop.bat` 可停止服务。
+
+### 方式二：手动启动
+
+环境要求：Python 3.10+、Node.js 18+。
 
 ```bash
 cd detective
@@ -11,7 +96,7 @@ python scripts/generate_packs.py
 python -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8001
 ```
 
-另开一个终端：
+另开终端启动前端开发服务器：
 
 ```bash
 cd detective/apps/web
@@ -19,16 +104,57 @@ npm install
 npm run dev
 ```
 
-打开 http://127.0.0.1:5173 。生产构建：
+打开 <http://127.0.0.1:5173>。
+
+生产模式可直接构建前端，由 FastAPI 托管：
 
 ```bash
 cd detective/apps/web
 npm run build
 ```
 
-构建后重启 API，FastAPI 会直接托管 `apps/web/dist`。
+构建后访问 <http://127.0.0.1:8001>。
 
-## 验证
+## 配置模型与联网搜索
+
+默认所有席位都是本地 `heuristic` 规则模式，**不配置 API Key 也能跑通演示流程**。要获得真正的专家级分析质量，请在界面右上角「模型与角色设置」中把各席位（`seat_strong_a`、`seat_expert_mid` 等）配置为 OpenAI 兼容的模型服务，或设置环境变量：
+
+```bash
+DETECTIVE_MODEL_PROVIDER=openai_compatible
+DETECTIVE_MODEL_API_KEY=...
+DETECTIVE_MODEL_BASE_URL=https://api.example.com/v1
+DETECTIVE_MODEL_NAME=...
+```
+
+### 开启联网资料员
+
+联网资料员通过 DeepSeek Search / Fetch API 检索公开网页。在设置里给 `seat_web_search` 填入 DeepSeek API Key（模型为 `deepseek-flash`），或设置环境变量：
+
+```bash
+DEEPSEEK_API_KEY=...
+# 也可以单独指定：
+# DEEPSEEK_SEARCH_API_KEY=...
+```
+
+配置后新建案件或重跑时，系统会自动判定是否需要联网检索，并在报告中写入“联网资料（外部参考）”。未配置时温和跳过，不影响主流程。
+
+### 其他常用环境变量
+
+```bash
+# 给所有 /api 请求加访问控制（X-API-Key 或 Authorization: Bearer）
+DETECTIVE_API_KEY=
+
+# 跨域来源（逗号分隔，默认 *；公网部署建议收紧）
+DETECTIVE_CORS_ORIGINS=
+
+# 单文件上传大小上限（MB，默认 20）
+DETECTIVE_MAX_UPLOAD_MB=
+
+# 可选 PostgreSQL/pgvector，默认本地 SQLite
+DETECTIVE_DATABASE_URL=
+```
+
+## 验证与测试
 
 ```bash
 cd detective
@@ -38,87 +164,54 @@ python -m eval.runners.run_eval
 cd apps/web && npm run build
 ```
 
-## 界面
-
-默认入口是**圆桌群聊**：
-
-- 左侧会话列表选择案件，右侧是角色群聊
-- 角色发言用气泡展示，系统阶段/证据/矛盾/缺口用居中小提示
-- 底部输入框支持提问、事实陈述、新假设、新材料
-- `auto` / `collab` 模式在欢迎卡或顶部切换
-- 案件板退到顶部“案件板”切换页，法律视图、矩阵、报告等仍完整保留
-- 新建案件与材料上传收进“案件与材料”抽屉
-
-## 已实现能力
-
-- **案件与材料**：案件卡、文本材料、`txt/md/pdf/docx` 文件上传解析、原文只读 + SHA-256、来源评级、保管链字段、`source_langs/report_langs/ocr_langs`。
-- **证据层**：确定性抽取、引用校验（精确 / 归一化 / 模糊；CJK 与英文阈值分离；译文不参与校验）、事实/推断/猜测三分。
-- **结构层**：时间线（ISO 8601 + 时区 + 不确定区间）、实体与关系图、时间冲突检测、实体归并接口。
-- **分析层**：P0～P10 状态机与门禁、角色配置与 locale 分离、专家审查、≥3 个竞争假设、双评估员 ACH（分歧保留、诊断性由代码计算）、红队具体反例、缺口排序。
-- **法律层**：`Issue` 法律争点模型、受控规则库、规则引用存在性校验、争点 API、前端法律视图；未覆盖辖区自动降级为 `fact_only`。
-- **模型接入**：P5/P6/P7 会调用席位模型并校验结构化输出；引用、枚举、证据/假设 ID 不合法时回退到确定性结果。默认无需 API Key。
-- **圆桌**：SSE 事件流、`auto`/`collab` 两种模式、轮次边界介入、用户输入分类路由（材料/陈述/假设/提问/指令/否决）。
-- **报告**：Markdown / PDF / DOCX，含引用索引、法律争点、推翻条件、局限与免责声明；PDF/DOCX 导出需要人工确认。
-- **i18n**：zh-CN / en 即时切换；后端错误统一 `code + params`；角色/Playbook/辖区包采用结构 + locale 分离；缺键 CI 检查。
-- **安全与预算**：可选 API Key、外部模型/翻译调用脱敏、供应商白名单、案件 token 预算、运行限流、审计日志。
-- **评测**：`eval/runners/run_eval.py` 计算引用真实率、矛盾检出率、假设召回、缺口召回、`must_not_claim` 违规。
-- **部署**：SQLite 本地模式 + PostgreSQL/pgvector 可选后端 + Docker Compose。
-
-## 环境变量
-
-```bash
-# 可选：设置后所有 /api 请求需要 X-API-Key 或 Authorization: Bearer
-DETECTIVE_API_KEY=...
-
-# 可选：允许的跨域来源，逗号分隔，默认 *；公网部署建议写成具体域名
-DETECTIVE_CORS_ORIGINS=
-
-# 可选：单个上传文件大小上限（MB），默认 20
-DETECTIVE_MAX_UPLOAD_MB=
-
-# 可选：PostgreSQL/pgvector
-DETECTIVE_DATABASE_URL=postgresql://detective:detective@127.0.0.1:5432/detective
-
-DETECTIVE_MODEL_PROVIDER=openai_compatible
-DETECTIVE_MODEL_API_KEY=...
-DETECTIVE_MODEL_BASE_URL=https://api.example.com/v1
-DETECTIVE_MODEL_NAME=...
-
-DETECTIVE_TRANSLATE_PROVIDER=openai_compatible
-DETECTIVE_TRANSLATE_API_KEY=...
-DETECTIVE_TRANSLATE_BASE_URL=...
-DETECTIVE_TRANSLATE_MODEL=...
-```
-
-未配置翻译服务时不会伪造译文，而是保留原文并标记 `translation_unavailable`；未在白名单中的供应商会被拒绝。引用校验始终只使用原文。
-
-## Docker
-
-```bash
-cd detective
-docker compose up --build
-```
-
-前端：http://127.0.0.1:5173 ，API：http://127.0.0.1:8001 。Compose 使用 `pgvector/pgvector:pg16`。
-
-## 目录
+## 架构与目录
 
 ```text
 detective/
-├─ apps/api/            FastAPI 应用
-├─ apps/web/            React + TypeScript 案件板
-├─ engine/              ingest / deterministic / qc / orchestrator / runtime / report / i18n / legal / security
-├─ packs/               roles / squads / playbooks / methods / jurisdictions / schemas
-├─ config/              app.yaml / seats.yaml
-├─ eval/cases/          评测案例
-├─ eval/runners/        评测 runner
+├─ apps/api/            FastAPI 应用（案件、运行、事件流、报告版本、席位设置）
+├─ apps/web/            React + TypeScript + Vite 前端（圆桌、3D 桌面、案件板、报告）
+├─ engine/
+│  ├─ ingest/           文本 / PDF / DOCX 材料解析与证据抽取
+│  ├─ deterministic/    确定性计算、引用校验、时间冲突检测
+│  ├─ orchestrator/     P0–P11 阶段状态机、角色推荐、圆桌、主责研判、红队/控方/辩方
+│  ├─ qc/               ACH 矩阵、门禁与质量检查
+│  ├─ runtime/          角色配置、提示词构建、模型网关、结构化输出解析
+│  ├─ tools/            联网资料员（DeepSeek Search / Fetch）
+│  ├─ report/           Markdown / PDF / DOCX 渲染
+│  ├─ legal/ i18n/ security/
+├─ packs/               角色 / 方法论 / 任务包 / 辖区 / Schema
+├─ config/              app.yaml、seats.yaml
+├─ docs/screenshots/    README 配图
+├─ eval/                评测案例与 runner
 ├─ tests/               单元与 API 测试
 └─ storage/             SQLite 数据库与原始材料（运行后生成）
 ```
 
-## 当前范围与限制
+技术栈：FastAPI + SQLite（可选 PostgreSQL/pgvector）+ React/TypeScript/Vite + Three.js。运行过程通过 SSE 推送事件流，支持 `auto` / `collab` 两种模式与运行中用户介入。
 
-- 本地版默认 SQLite；PostgreSQL 适配层与 Compose 已提供，但本机没有 Docker/PostgreSQL，未做真实数据库回归。
-- 辖区规则库为**结构占位**，`cn_criminal` 标记 `needs_legal_review`，不含经法务审核的条文；法律输出不构成法律意见。
-- 默认分析器仍以确定性规则为主；配置模型席位后 LLM 结果会参与 P5/P6/P7，但未做跨厂商质量评测。
-- 阶段 7 的跨厂商消融评测、阶段 8 的视觉皮肤/TTS 尚未实现。
+## 安全与隐私
+
+- 数据默认只保存在本地 `storage/`；
+- 可选 API Key 鉴权、CORS 白名单、模型供应商白名单；
+- 案件级 token 预算与运行限流；
+- 外部模型/翻译调用前脱敏，审计日志记录关键操作；
+- 报告 PDF/DOCX 导出需要人工确认；
+- 证据引用校验始终以原文为准，译文不参与引用校验。
+
+## 当前限制
+
+- 本系统输出为调查辅助与决策参考，**不构成法律意见、事实认定或机构结论**；重要判断仍需具备资质的人员复核。
+- 内置辖区规则库仍为结构占位，法律条文需按实际辖区接入并复核。
+- 分析质量取决于所配置模型席位的能力；未配置模型时退回本地确定性演示模式。
+- 联网资料员依赖 DeepSeek Search / Fetch 服务，需自行提供 API Key，且外部信息需核对原始链接与时点。
+- PostgreSQL 适配层与 Docker Compose 已提供，但默认与主要验证路径为 SQLite 本地模式。
+
+## 开源许可
+
+本项目采用 **Apache License 2.0** 授权，详见 [LICENSE](LICENSE)。
+
+---
+
+如果这个项目对你有帮助，欢迎试用、提 Issue 或分享你的使用场景。也欢迎直接提交新的角色包和领域方法论。
+
+[English README](README.en.md)

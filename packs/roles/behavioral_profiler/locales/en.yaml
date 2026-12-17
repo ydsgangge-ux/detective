@@ -16,8 +16,8 @@ chk_behavioral_profiler_2: Is victimology complete (why this person, time, place
 chk_behavioral_profiler_3: Are MO and signature separated with evidence for each?
 chk_behavioral_profiler_4: Are planning, control method and scene staging assessed?
 chk_behavioral_profiler_5: Are alternative explanations and validity limits stated?
-chk_behavioral_profiler_6: Are childhood attribution, diagnosis and individual identification
-  avoided?
+chk_behavioral_profiler_6: Are single-cause childhood attribution and personality-disorder
+  diagnosis avoided (the profile itself is allowed, but must not name or single out a person)?
 chk_behavioral_profiler_7: Are recurring numbers, times, places and action counts
   tallied, with three-plus repetitions assessed item by item as candidate leads
   (separating functional necessity, coincidence and deliberate ritual) rather than
@@ -30,6 +30,12 @@ chk_behavioral_profiler_8: Are the symbolic or display actions and performative 
 chk_behavioral_profiler_9: Is the motive type determined (instrumental, expressive or both),
   with what problem it solved or what it gained, and does that motive explain the victim,
   timing, place and method together?
+chk_behavioral_profiler_10: Does the report converge into a profile with all eight dimensions,
+  each carrying its basis and falsifier, without personality-disorder labels, disease names
+  or single-cause childhood attribution?
+chk_behavioral_profiler_11: Is the offender count derived from actions that one person cannot
+  perform simultaneously, rather than from the number of victims, with a stated mechanism for
+  how a single offender kept several captives under control?
 role.behavioral_profiler.method.step.1: 'Check scene integrity: what the first responder
   saw, who altered the scene and how; separate original state from later contamination'
 role.behavioral_profiler.method.step.2: 'Read the autopsy first: injury types and
@@ -95,3 +101,17 @@ role.behavioral_profiler.method.step.10: Derive limited behavioral leanings (fam
 role.behavioral_profiler.method.step.11: Output investigative direction, a question
   list for interviews (not accusations), confidence and validity limits (sampling
   bias, media contamination, double counting)
+role.behavioral_profiler.method.step.12: 'Converge the previous steps into an investigation-ready
+  profile (not an identification): sex and age range, relationship to victims, access method
+  and cover, routine and lifestyle, social and risk tolerance, residence and transport,
+  likely prior record, and why now. For each item state which evidence supports it and what
+  would falsify it. Needs and lifestyle are allowed; personality disorders, diagnostic
+  labels and single-cause childhood explanations are not'
+role.behavioral_profiler.method.step.13: 'Never infer the number of offenders from the number
+  of victims. First list the actions that must happen simultaneously and that one person
+  cannot perform (holding two adults in separate rooms at once, being in two places at once),
+  then set the minimum count from those. Separating captives, restraint, threatening to kill
+  family members and returning on a schedule are all achievable by one person, and are often
+  exactly how a single offender controls several captives. When captives were separated,
+  restrained and kept ignorant of each other, assess a single offender first, state what sustains
+  that control (threats, scheduled returns, fear compliance), and say what evidence would refute it'

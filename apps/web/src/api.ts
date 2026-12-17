@@ -99,6 +99,10 @@ export const api = {
   squad: (caseId: string) => request<{
     recommended: string[]
     reason: string
+    profile: string
+    lead_role_id: string
+    reasons: Record<string, string>
+    web_research_available: boolean
     roles: { id: string; name: string; seat: string; recommended: boolean }[]
   }>(`/api/cases/${caseId}/squad`),
   pause: (caseId: string, runId: string) => request<Run>(`/api/cases/${caseId}/runs/${runId}/pause`, { method: 'POST' }),
@@ -113,6 +117,10 @@ export const api = {
     }),
   confirmReport: (caseId: string, version: number) =>
     request<{ version: number }>(`/api/cases/${caseId}/report/confirm?version=${version}`, { method: 'POST' }),
+  regenerateReport: (caseId: string, runId?: string) =>
+    request<{ run_id: string; previous_version: number; status: string }>(`/api/cases/${caseId}/report/regenerate`, {
+      method: 'POST', body: JSON.stringify({ run_id: runId }),
+    }),
   reportUrl: (caseId: string, format: 'md' | 'pdf' | 'docx', version?: number, confirmed = false) =>
     `${BASE}/api/cases/${caseId}/report?format=${format}${version ? `&version=${version}` : ''}${confirmed ? '&confirm=true' : ''}${API_KEY ? `&api_key=${encodeURIComponent(API_KEY)}` : ''}`,
   streamUrl: (caseId: string, runId: string, after = 0) =>

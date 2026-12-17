@@ -15,8 +15,9 @@ from ..qc.ach import compute_ach_stats, merge_evaluator_cells
 from ..qc.gates import check_gate
 from ..qc.method_gate import check_method_output
 from ..report.render import render_docx, render_markdown, render_pdf
-from ..runtime.roles import build_prompt, gateway, get_role, list_roles, localized_role
-from .squad import recommend_roles
+from ..runtime.roles import build_prompt, gateway, get_role, list_roles, localized_role, looks_like_refusal
+from .squad import recommend_squad, recommend_roles
+from ..tools import web_research
 from ..security.limits import budget_status
 
 log = logging.getLogger("detective.pipeline")
@@ -51,6 +52,194 @@ def _expert_task(discussion: list[dict], task: str | None = None) -> str:
     return "\n".join(lines)
 
 
+def _second_round_task(draft: str, discussion: list[dict]) -> str:
+    """第二轮：所有专家只针对主责研判初稿补充或反对，不各自另写一份总结。"""
+    lines = []
+    if draft:
+        lines.append("expert_review 第二轮：以下是主责分析师当前的研判初稿（只供你对照，不要复述）：")
+        lines.append(draft[:1200])
+    else:
+        lines.append("expert_review 第二轮：在独立复核基础上，回应此前专家发言。")
+    if discussion:
+        lines.append("此前已发言：")
+        for item in discussion[-6:]:
+            lines.append(f"- {item['name']}：{item['text'][:300]}")
+    if draft:
+        lines.append("只写你专业上能补充、纠正或反对主责初稿的点（例如主责漏掉的方向、你认为判断有误的地方）；"
+                     "主责已经说过的不要重复；没有新的补充就返回空字符串（summary 为空），不要凑内容。")
+    else:
+        lines.append("根据你的专业给出你的补充或反驳；不要简单复述别人的结论。")
+    lines.append("补充或反对 400 字以内，不要重走方法步骤，也不要重写结论全文。")
+    return "\n".join(lines)
+
+
+def _current_thesis(case_id: str) -> dict:
+    return db.get_board_record(case_id, "lead_thesis", "thesis_001") or {}
+
+
+_ADOPT_KEYS = ("adopted", "accepted", "accept", "accepts", "采纳",
+               "adopted_points", "accepted_points", "adopt")
+_REJECT_KEYS = ("rejected", "declined", "reject", "rejects", "未采纳", "不采纳",
+                "rejected_points", "declined_points", "rejections")
+_TEXT_KEYS = ("summary", "revised_thesis", "thesis", "statement", "text", "content", "修订后的主责研判稿")
+_REPLY_KEYS = ("reply", "response", "answer", "回应")
+_BRIEF_KEYS = ("summary", "briefing", "text", "content", "简报")
+
+
+def _result_dict(invocation: dict) -> dict:
+    """兼容模型把结果再包一层的情况（result/data/output）。"""
+    result = invocation.get("result") if isinstance(invocation, dict) else None
+    if not isinstance(result, dict):
+        return {}
+    for key in ("result", "data", "output"):
+        nested = result.get(key)
+        if isinstance(nested, dict) and len(result) <= 3:
+            return nested
+    return result
+
+
+def _first_text(result: dict, keys: tuple[str, ...]) -> str:
+    for key in keys:
+        value = result.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _first_list(result: dict, keys: tuple[str, ...]) -> list:
+    for key in keys:
+        value = result.get(key)
+        if isinstance(value, list) and value:
+            return value
+    return []
+
+
+def _parse_revision_items(raw) -> list[dict]:
+    items: list[dict] = []
+    if isinstance(raw, dict):
+        raw = [raw]
+    if not isinstance(raw, list):
+        return items
+    for entry in raw:
+        if isinstance(entry, dict):
+            point = str(entry.get("point") or entry.get("summary") or entry.get("text")
+                        or entry.get("claim") or entry.get("要点") or entry.get("内容") or "").strip()
+            who = str(entry.get("from") or entry.get("role") or entry.get("from_role")
+                      or entry.get("来源") or entry.get("提出者") or "").strip()
+            reason = str(entry.get("reason") or entry.get("why") or entry.get("response")
+                         or entry.get("理由") or "").strip()
+        else:
+            point, who, reason = str(entry).strip(), "", ""
+        if point:
+            items.append({"from": who[:40], "point": point[:260], "reason": reason[:260]})
+    return items[:12]
+
+
+def _revision_lists(result: dict) -> tuple[list[dict], list[dict]]:
+    """兼容 adopted/rejected 各种别名，以及合并成 changes 列表带 decision 字段的写法。"""
+    adopted = _parse_revision_items(_first_list(result, _ADOPT_KEYS))
+    rejected = _parse_revision_items(_first_list(result, _REJECT_KEYS))
+    if not adopted and not rejected:
+        for entry in _first_list(result, ("changes", "revisions", "修改")):
+            if not isinstance(entry, dict):
+                continue
+            decision = str(entry.get("decision") or entry.get("status")
+                           or entry.get("action") or "").lower()
+            parsed = _parse_revision_items([entry])
+            if any(word in decision for word in ("reject", "decline", "未采纳", "不采纳", "拒绝", "驳回")):
+                rejected.extend(parsed)
+            elif any(word in decision for word in ("adopt", "accept", "采纳")):
+                adopted.extend(parsed)
+    return adopted[:12], rejected[:12]
+
+
+def _save_thesis(case_id: str, run_id: str, role_id: str, locale: str, statement: str,
+                 phase: str, adopted: list[dict], rejected: list[dict]) -> dict | None:
+    """主责研判稿按版本累积：采纳与不采纳的都留痕，后续轮次在此基础上继续修订。"""
+    statement = statement.strip()
+    if not statement:
+        return None
+    existing = _current_thesis(case_id)
+    version = int(existing.get("version") or 0) + 1
+    changes = list(existing.get("changes") or [])
+    for item in adopted[:10]:
+        changes.append({"round": phase, "decision": "adopted", **item})
+    for item in rejected[:10]:
+        changes.append({"round": phase, "decision": "rejected", **item})
+    role_name = localized_role(role_id, locale).get("name", role_id)
+    record = {
+        "id": "thesis_001",
+        "role": role_id,
+        "role_name": role_name,
+        "statement": statement,
+        "changes": changes[-60:],
+        "version": version,
+        "phase": phase,
+        "updated_at": db.utcnow(),
+    }
+    stored = db.upsert_board(case_id, "lead_thesis", record)
+    _emit(run_id, "thesis_updated", {"version": version, "phase": phase, "role": role_id,
+                                     "adopted": len(adopted), "rejected": len(rejected)})
+    return stored
+
+
+def _revision_lines(draft: str, feedback: str, extra: str = "", with_reply: bool = False) -> str:
+    lines = [
+        "lead_revision：你是本案主责分析师，需要在现有研判稿基础上修订，而不是另起一份总结。",
+        "你当前的研判稿：",
+        draft[:2400] or "（暂无，先根据你的独立复核给出初稿）",
+        feedback,
+    ]
+    if extra:
+        lines.append(extra)
+    lines += [
+        "修订规则：",
+        "1. 他人意见只是建议：你可以采纳，也可以不采纳；采纳要有证据支持，不采纳要写明理由，不得为了照顾情绪照单全收。",
+        "2. 如果专家指出了你漏掉的问题、给出了你没发现的分析方向，应纳入研判或列为待查项；"
+        "如果他人意见与证据或你的核心判断冲突，坚持你的判断并说明分歧。",
+        "3. 修订后的研判要保留：核心判断与最可能的情形、关键依据（可带 evidence_id）、未解决的分歧、下一步排查方向。",
+        "4. 用连贯自然段写，500 至 900 字，不要方法标签，不要出现“采纳/不采纳”式清单标题。",
+    ]
+    json_spec = ('{"summary": "修订后的主责研判稿", '
+                 '"adopted": [{"from": "提出者角色", "point": "采纳的要点", "reason": "为什么采纳"}], '
+                 '"rejected": [{"from": "提出者角色", "point": "不采纳的要点", "reason": "为什么不采纳"}]')
+    if with_reply:
+        json_spec += ', "reply": "对用户这次发言的直接回应，80 至 200 字，口语化，不堆证据编号"'
+    lines.append("只输出 JSON：" + json_spec + "}")
+    return "\n".join(lines)
+
+
+def _revise_thesis_p5(case: dict, board: dict, run_id: str, lead_id: str,
+                      discussion: list[dict]) -> str:
+    """P5 第二轮收尾：主责综合其他专家的补充与反对，修订自己的研判稿。"""
+    role = get_role(lead_id)
+    if not role:
+        return ""
+    locale = case.get("analysis_lang", "zh-CN")
+    draft = str((db.get_board_record(case["id"], "opinion", f"op_{lead_id}") or {}).get("summary") or "")
+    feedback_lines = ["其他专家的意见（第一轮独立结论与第二轮回应）："]
+    for item in discussion:
+        if item.get("role") == lead_id:
+            continue
+        feedback_lines.append(f"- {item['name']}：{str(item['text'])[:350]}")
+    task = _revision_lines(draft, "\n".join(feedback_lines))
+    prompt = build_prompt(lead_id, case, locale, _board_summary(board),
+                          _passages(board, _evidence_window(board, 20)), task)
+    try:
+        invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_strong_a"),
+                                    prompt, case_id=case["id"])
+    except Exception:
+        log.exception("lead_revision_failed phase=P5")
+        return ""
+    result = _result_dict(invocation)
+    statement = _first_text(result, _TEXT_KEYS)
+    if not statement or looks_like_refusal(statement):
+        return ""
+    adopted, rejected = _revision_lists(result)
+    _save_thesis(case["id"], run_id, lead_id, locale, statement, "P5", adopted, rejected)
+    return statement
+
+
 FIRST_ROUND_TASK = (
     "expert_review 第一轮：只依据材料与你自己的方法步骤给出结论，"
     "不要假设或推测其他专家会怎么说。结论 1200 字以内。"
@@ -78,7 +267,8 @@ def _invoke_concurrently(jobs: list[tuple[str, str, str]]) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
-def start_run(case_id: str, mode: str = "auto", role_ids: list[str] | None = None) -> dict:
+def start_run(case_id: str, mode: str = "auto", role_ids: list[str] | None = None,
+              web_research_enabled: bool | None = None) -> dict:
     # 有未抽取过的新材料时走增量：保留已抽出的证据与实体，只重算依赖结论的看板
     state = db.get_board_record(case_id, "intake", "intake_001") or {}
     done_sources = set(state.get("extracted_sources") or [])
@@ -86,23 +276,38 @@ def start_run(case_id: str, mode: str = "auto", role_ids: list[str] | None = Non
     incremental = bool(done_sources and pending)
     if incremental:
         db.clear_board_kinds(case_id, ["hypothesis", "matrix_cell", "ach_stat", "attack", "opinion",
-                                       "briefing", "gap", "contradiction", "issue"])
+                                       "briefing", "gap", "contradiction", "issue", "research"])
     else:
         db.clear_case_analysis(case_id)
     # 预算按案件累计，重跑不清零的话第三次之后会静默降级成 heuristic
     db.reset_budget(case_id)
     case = db.get_case(case_id) or {}
+    case_sources = db.list_sources(case_id)
     selected: list[str] | None = None
     squad_source = "auto"
     squad_reason = ""
+    manual_roles: list[str] | None = None
     if role_ids:
         valid = {role["id"] for role in list_roles()}
-        selected = [role_id for role_id in role_ids if role_id in valid]
-        if selected:
+        manual_roles = [role_id for role_id in role_ids if role_id in valid]
+        if manual_roles:
+            selected = manual_roles
             squad_source = "manual"
+    squad = recommend_squad(case, case_sources, manual_roles if selected else None)
     if not selected:
-        selected, squad_reason = recommend_roles(case, db.list_sources(case_id))
+        selected = squad["role_ids"]
         squad_source = "auto"
+    squad_reason = squad.get("reason", "")
+    profile = squad.get("profile", "standard")
+    web_ok = web_research.web_available()
+    # 日常咨询与风险识别默认先收集外部资料；刑事调查默认不联网，避免外部信息污染盲测
+    web_on = bool(web_ok) if web_research_enabled is None else bool(web_research_enabled and web_ok)
+    if web_research_enabled is None:
+        web_on = web_ok and profile in ("light", "standard")
+    lead_role_id = squad.get("lead_role_id") or (selected[0] if selected else "lead_investigator")
+    # 用户手动选的名单里没有推荐主责时，用第一位当主责
+    if manual_roles and manual_roles[0] != lead_role_id and lead_role_id not in manual_roles:
+        lead_role_id = manual_roles[0]
     run = {
         "id": "run_" + __import__("uuid").uuid4().hex[:10],
         "case_id": case_id,
@@ -116,17 +321,24 @@ def start_run(case_id: str, mode: str = "auto", role_ids: list[str] | None = Non
         "created_at": db.utcnow(),
         "roundtable": [],
         "role_ids": selected,
+        "lead_role_id": lead_role_id,
+        "profile": profile,
         "squad_source": squad_source,
         "squad_reason": squad_reason,
+        "squad_reasons": squad.get("reasons", {}),
+        "web_research": web_on,
         "incremental": incremental,
         "new_sources": pending if incremental else [],
     }
     db.put_run(run)
     db.audit(case_id, "orchestrator", "run_started",
              {"run_id": run["id"], "mode": mode, "squad": squad_source, "roles": selected,
+              "profile": profile, "lead_role_id": lead_role_id,
               "budget_reset": True, "incremental": incremental, "new_sources": run["new_sources"]})
     _emit(run["id"], "squad_selected",
-          {"roles": selected, "source": squad_source, "reason": squad_reason})
+          {"roles": selected, "source": squad_source, "reason": squad_reason,
+           "profile": profile, "lead_role_id": lead_role_id, "web_research": web_on,
+           "web_research_available": web_ok})
     if incremental:
         _emit(run["id"], "incremental_run", {"new_sources": run["new_sources"],
                                              "kept_evidence": len(db.list_board(case_id, "evidence"))})
@@ -197,6 +409,11 @@ async def _drive(run_id: str) -> None:
         if not live or live["status"] in ("failed", "waiting"):
             return
         run = live
+        if run.get("profile") == "light" and PHASES[run["phase_index"]] in LIGHT_SKIP_PHASES:
+            run["phase_index"] += 1
+            run["phase"] = PHASES[run["phase_index"]]
+            db.put_run(run)
+            continue
         phase = PHASES[run["phase_index"]]
         run["phase"] = phase
         run["status"] = "running"
@@ -219,7 +436,7 @@ async def _drive(run_id: str) -> None:
             return
 
         board = _load_board(case["id"])
-        gate = check_gate(phase, case, sources, board)
+        gate = check_gate(phase, case, sources, board, profile=run.get("profile"))
         _emit(run_id, "gate", {"phase": phase, "passed": gate["passed"],
                                "code": gate["code"], "params": gate["params"]})
         if not gate["passed"]:
@@ -282,6 +499,21 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
         return "CONTINUE"
 
     if phase == "P3":
+        if run.get("web_research"):
+            if not board.get("research"):
+                locale = case.get("analysis_lang", "zh-CN")
+                notes = web_research.collect_research(
+                    case, locale,
+                    emit=lambda event_type, payload: _emit(run_id, event_type, payload),
+                )
+                for note in notes:
+                    stored = db.upsert_board(case["id"], "research", note)
+                    _emit(run_id, "research_note_added", {
+                        "id": stored["id"], "title": note.get("title", ""),
+                        "url": note.get("url", ""), "confidence": note.get("confidence", ""),
+                    })
+        elif not web_research.web_available() and run.get("profile") in ("light", "standard"):
+            _emit(run_id, "web_research_skipped", {"reason": "web_credentials_missing"})
         stats = {"entities": len(board.get("entity", [])), "events": len(board.get("event", []))}
         _emit(run_id, "board_update", {"entity": "graph", "change": "built", "stats": stats})
         return "CONTINUE"
@@ -332,6 +564,7 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
                 "uncertainty_note": t.get("opinion.uncertainty", ""),
                 "predictions": result.get("predictions", []) if isinstance(result.get("predictions"), list) else [],
                 "citations": citations or evidence_ids[:3],
+                "offender_profile": result.get("offender_profile") if isinstance(result.get("offender_profile"), dict) else {},
                 "translations": {},
                 "generated_by": "llm" if invocation.get("mode") == "llm" else "heuristic",
                 "conclusion_level": result.get("conclusion_level"),
@@ -372,10 +605,23 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
                 await _speak(run_id, role_id, f"p5_{role_id}", spoken,
                              (db.get_board_record(case["id"], "opinion", f"op_{role_id}") or {}).get("citations"))
 
-        # 第二轮：逐个讨论，每人能看到此前所有人（含第一轮结论与本轮回应）
-        for role_id, role, localized in seats:
+        # 第二轮：其他专家针对主责研判初稿补充或反对，主责最后统一修订（采纳或不采纳）
+        lead_id = _lead_role_id(run_row)
+        lead_opinion = db.get_board_record(case["id"], "opinion", f"op_{lead_id}") or {}
+        draft = str(lead_opinion.get("summary") or "").strip()
+        second_round = [s for s in seats if s[0] != lead_id] + [s for s in seats if s[0] == lead_id]
+        for role_id, role, localized in second_round:
+            if role_id == lead_id:
+                statement = _revise_thesis_p5(case, board, run_id, lead_id, discussion)
+                if statement:
+                    discussion.append({"role": lead_id, "name": localized.get("name", lead_id),
+                                       "text": statement[:600]})
+                    await _speak(run_id, role_id, f"p5b_{role_id}", statement[:1400],
+                                 (db.get_board_record(case["id"], "opinion", f"op_{role_id}") or {}).get("citations"))
+                continue
+            task = _second_round_task(draft, discussion)
             prompt = build_prompt(role_id, case, locale, _board_summary(board),
-                                  _passages(board, evidence_ids), _expert_task(discussion))
+                                  _passages(board, evidence_ids), task)
             invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_expert_mid"),
                                         prompt, case_id=case["id"])
             spoken = record(role_id, role, localized, invocation, discussion, "p5b")
@@ -409,23 +655,43 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
         return "CONTINUE"
 
     if phase == "P8":
-        attacks = _generate_attacks(case, board, t, run_id)
+        locale = case.get("analysis_lang", "zh-CN")
+        if run.get("profile") == "light":
+            # 轻咨询不生成红队攻击与控辩意见，只保留质量管理评估师的质证与主责修订
+            return await _roundtable(case, board, run, t, run_id)
+        evidence_ids = _evidence_window(board)
+        legal_ids = () if case.get("fact_only") else ("prosecutor_view", "defense_counsel")
+
+        def legal_view(role_id: str) -> dict:
+            role = get_role(role_id) or {}
+            if not role:
+                return {}
+            prompt = build_prompt(role_id, case, locale, _board_summary(board),
+                                  _passages(board, evidence_ids),
+                                  "legal_review：观点式点评，1000 字以内，写清几个核心观点即可。")
+            try:
+                return gateway.invoke(role.get("model", {}).get("seat", "seat_expert_mid"),
+                                      prompt, case_id=case["id"])
+            except Exception:
+                log.exception("legal_view_invoke_failed %s", role_id)
+                return {"mode": "error", "result": None}
+
+        from concurrent.futures import ThreadPoolExecutor
+
+        # 红队与控辩互不依赖，三者并发；圆桌仍逐个发言，后面的要听到前面的
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            attacks_future = pool.submit(_generate_attacks, case, board, t, run_id)
+            legal_futures = {role_id: pool.submit(legal_view, role_id) for role_id in legal_ids}
+            attacks = attacks_future.result()
+            legal_invocations = {role_id: future.result() for role_id, future in legal_futures.items()}
+
         for attack in attacks:
             db.upsert_board(case["id"], "attack", attack)
             _emit(run_id, "contradiction_found", {"id": attack["id"], "type": "red_team_attack"})
-        locale = case.get("analysis_lang", "zh-CN")
-        evidence_ids = _evidence_window(board)
-        for role_id in (() if case.get("fact_only") else ("prosecutor_view", "defense_counsel")):
-            role = get_role(role_id) or {}
+        for role_id in legal_ids:
             localized = localized_role(role_id, locale)
-            invocation: dict = {}
-            result: dict = {}
-            if role:
-                prompt = build_prompt(role_id, case, locale, _board_summary(board),
-                                      _passages(board, evidence_ids), "legal_review")
-                invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_expert_mid"),
-                                            prompt, case_id=case["id"])
-                result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
+            invocation = legal_invocations.get(role_id) or {}
+            result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
             citations = [cid for cid in result.get("citations", []) if cid in evidence_ids]
             uncertainty = result.get("uncertainty")
             if uncertainty not in {"high", "medium", "low", "insufficient"}:
@@ -463,6 +729,8 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
 
 
 PHASES = ["P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11"]
+# 轻咨询不走假设/ACH/缺口清单；保留 P5 讨论、P8 轻量质证与 P10 建议输出
+LIGHT_SKIP_PHASES = {"P4", "P6", "P7", "P9"}
 PHASE_NAMES = {
     "P0": "scoping", "P1": "intake", "P2": "extraction", "P3": "structuring",
     "P4": "checking", "P5": "expert_review", "P6": "hypothesizing",
@@ -477,7 +745,9 @@ EXPERT_ROLES = ["evidence_analyst", "timeline_analyst", "link_analyst",
                 "behavioral_profiler", "child_witness_analyst",
                 "adolescent_risk_analyst", "forensic_psychiatrist",
                 "statement_emotion_analyst", "relational_communication_analyst",
-                "counterparty_incentive_analyst"]
+                "counterparty_incentive_analyst",
+                "general_risk_advisor", "general_qms_assessor",
+                "web_research_librarian"]
 LEGAL_ROLES = {"evidence_law_officer", "defense_counsel", "prosecutor_view", "issue_spotter"}
 
 
@@ -501,7 +771,20 @@ def _evidence_window(board: dict, limit: int = 28) -> list[str]:
 
 
 def _board_summary(board: dict) -> dict:
+    research = [
+        {
+            "id": r.get("id"),
+            "title": str(r.get("title") or "")[:120],
+            "url": r.get("url"),
+            "date": r.get("date"),
+            "authority": r.get("authority"),
+            "confidence": r.get("confidence"),
+            "excerpt": str(r.get("excerpt") or r.get("summary") or "")[:500],
+        }
+        for r in (board.get("research") or [])[:6]
+    ]
     return {
+        "web_research": research,
         "fact_count": len([c for c in board.get("claim", []) if c.get("kind") == "fact"]),        "evidence_count": len(board.get("evidence", [])),
         "event_count": len(board.get("event", [])),
         "contradictions": [c["id"] for c in board.get("contradiction", [])],
@@ -640,21 +923,35 @@ def _cells_with_llm(case: dict, board: dict, sources: list[dict]) -> list[dict]:
         return fallback
     evidence_ids = {e["id"] for e in board.get("evidence", [])}
     hypothesis_ids = {h["id"] for h in board.get("hypothesis", [])}
+    if not evidence_ids or not hypothesis_ids:
+        return fallback
     titles = {h["id"]: _norm_title(str(h.get("title") or "")) for h in board.get("hypothesis", [])}
-    window = _evidence_window(board, 10)
+    # 全部证据都要评，不再只取前 10 条；分批送，避免单次 JSON 过长被截断
+    all_ids = [e["id"] for e in board.get("evidence", [])]
+    window = _evidence_window(board, len(all_ids))
+    per_batch = max(4, 36 // max(1, len(hypothesis_ids)))
+    batches = [window[i:i + per_batch] for i in range(0, len(window), per_batch)]
     locale = case.get("analysis_lang", "zh-CN")
+    jobs: list[tuple[str, str, str]] = []
+    evaluators: list[str] = []
+    for batch in batches:
+        for evaluator in ("ach_evaluator#1", "ach_evaluator#2"):
+            prompt = build_prompt(
+                "ach_evaluator", case, locale, _board_summary(board),
+                _passages(board, batch),
+                "本次只评估下面这批证据（" + "、".join(batch) + "），逐条对照全部假设给分。"
+                "逐格评估：这条证据对该假设是 supports / neutral / refutes，强度 strong 或 weak。"
+                "rating 必须由 direction+strength 推出：supports+strong=CC，supports+weak=C，neutral=N，"
+                "refutes+weak=I，refutes+strong=II。"
+                "hypothesis_title 必须照抄 board_view 里该 hypothesis_id 的标题，不要自己改写。"
+                "矩阵必须完整：这批每条证据都要对**全部假设**各给一格，不得省略；"
+                "与该证据无关的假设也要显式给 neutral，漏掉一格等于默认它没被反驳。每格 rationale 不超过 30 字。",
+            )
+            jobs.append(("seat_strong_a", prompt, case["id"]))
+            evaluators.append(evaluator)
+    invocations = _invoke_concurrently(jobs) if jobs else []
     collected: list[dict] = []
-    for evaluator in ("ach_evaluator#1", "ach_evaluator#2"):
-        prompt = build_prompt(
-            "ach_evaluator", case, locale, _board_summary(board),
-            _passages(board, window),
-            "逐格评估：这条证据对该假设是 supports / neutral / refutes，强度 strong 或 weak。"
-            "rating 必须由 direction+strength 推出：supports+strong=CC，supports+weak=C，neutral=N，"
-            "refutes+weak=I，refutes+strong=II。"
-            "hypothesis_title 必须照抄 board_view 里该 hypothesis_id 的标题，不要自己改写。"
-            "只输出 direction 不是 neutral 的格子，每个假设最多 6 格；rationale 不超过 30 字。",
-        )
-        invocation = gateway.invoke("seat_strong_a", prompt, case_id=case["id"])
+    for evaluator, invocation in zip(evaluators, invocations):
         result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
         cells = result.get("cells", [])
         if not isinstance(cells, list) or not cells:
@@ -681,9 +978,34 @@ def _cells_with_llm(case: dict, board: dict, sources: list[dict]) -> list[dict]:
                 "rationale": str(cell.get("rationale") or ""),
                 "rated_by": [evaluator],
             })
-    if len(collected) >= max(3, len(hypothesis_ids) * 2):
-        return merge_evaluator_cells(collected)
+    if collected:
+        merged = merge_evaluator_cells(collected)
+        return _complete_matrix(merged, window, sorted(hypothesis_ids))
     return fallback
+
+
+def _complete_matrix(cells: list[dict], evidence_ids: list[str], hypothesis_ids: list[str]) -> list[dict]:
+    """漏评的格子按中性补齐：不补的话，假设会靠“没被打分”白拿零反驳分。"""
+    rated = {(c.get("evidence_id"), c.get("hypothesis_id")) for c in cells}
+    completed = list(cells)
+    for eid in evidence_ids:
+        for hid in hypothesis_ids:
+            if (eid, hid) in rated:
+                continue
+            completed.append({
+                "id": f"mx_{eid}_{hid}",
+                "evidence_id": eid,
+                "hypothesis_id": hid,
+                "rating": "N",
+                "alternative_ratings": ["N"],
+                "disagreement": False,
+                "rating_conflict": False,
+                "synthetic": False,
+                "rationale": "评估器未对此组合打分，按中性计",
+                "rated_by": ["backfill"],
+                "backfilled": True,
+            })
+    return completed
 
 
 def _build_matrix(board: dict) -> list[dict]:
@@ -870,18 +1192,28 @@ def _generate_gaps(case: dict, board: dict, t: dict, run_id: str) -> list[dict]:
     hypotheses = [f"- {h['id']}：{h.get('title', '')}（{str(h.get('statement') or '')[:120]}）"
                   for h in board.get("hypothesis", [])]
     attacks = [f"- {a.get('attack_type')}：{a.get('concrete_test', '')}" for a in board.get("attack", [])]
+    thesis_text = str(_current_thesis(case["id"]).get("statement") or "")
 
-    task = "\n".join([
+    task_lines = [
         "gap_planning：列出本案还要补哪些材料才能真正区分下列假设。",
         "每条缺口必须写明具体材料名称（例如尸检报告、银行卡逐笔流水、微信登录设备与 IP、冰柜购置发票），"
         "不要写 case_search 这类内部工具名。",
         "helps_discriminate 只能填下面出现过的假设 id；priority 只能是 high/medium/low。",
         "事项控制在 3 到 6 条，按能否推翻领先假设排序。",
+    ]
+    if thesis_text:
+        task_lines += [
+            "主责分析师当前研判稿（缺口要服务于它：优先列出能推翻或坐实它当前判断、"
+            "或能解开它列出的未决问题与下一步方向的具体材料；不要提与研判稿无关的泛泛缺口）：",
+            thesis_text[:2200],
+        ]
+    task_lines += [
         "各专家结论：\n" + ("\n".join(opinions) or "（无）"),
         "待区分假设：\n" + ("\n".join(hypotheses) or "（无）"),
         "红队已提出的检验：\n" + ("\n".join(attacks) or "（无）"),
         '只输出 JSON：{"gaps": [{"question": "…", "helps_discriminate": ["…"], "suggested_sources": ["…"], "priority": "high"}]}',
-    ])
+    ]
+    task = "\n".join(task_lines)
     prompt = build_prompt("gap_analyst", case, lang, _board_summary(board),
                           _passages(board, evidence_ids), task)
     try:
@@ -987,8 +1319,163 @@ def schedule_report_refresh(case_id: str, run_id: str, note: str = "") -> None:
     threading.Thread(target=_worker, daemon=True).start()
 
 
+def schedule_report_regenerate(case_id: str, run_id: str, note: str = "") -> None:
+    """结合分析结束后的用户追问，修订主责研判稿并生成新版本报告；旧版本保留。"""
+    import threading
+
+    def _worker() -> None:
+        try:
+            asyncio.run(_regenerate_report_with_followups(case_id, run_id, note))
+        except Exception as exc:
+            log.exception("report_regenerate_failed %s", run_id)
+            _emit(run_id, "report_refresh_failed", {"message": str(exc)})
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+async def _regenerate_report_with_followups(case_id: str, run_id: str, note: str = "") -> None:
+    case = db.get_case(case_id)
+    run = db.get_run(run_id)
+    if not case or not run:
+        return
+    locale = case.get("analysis_lang", "zh-CN")
+    t = ui_locale(locale)
+    board = _load_board(case_id)
+    lead_id = _lead_role_id(run)
+    role = get_role(lead_id)
+    turns = list(run.get("roundtable") or [])
+    user_turns = [item for item in turns if item.get("role") == "user" and str(item.get("text") or "").strip()]
+    if user_turns and role:
+        thesis = _current_thesis(case_id)
+        draft = str(thesis.get("statement") or "")
+        if not draft:
+            mine = next((item for item in board.get("opinion", []) if item.get("role") == lead_id), {})
+            draft = str(mine.get("summary") or "")
+        labels = {"question": "追问", "assertion": "线索陈述（未核实）", "hypothesis": "新假设",
+                  "directive": "指令", "veto": "否决意见", "material": "补充材料"}
+        lines = ["分析结束后用户又发来了以下追问或补充（按时间顺序）："]
+        for index, item in enumerate(user_turns[-12:], 1):
+            label = labels.get(str(item.get("kind") or "question"), "发言")
+            lines.append(f"{index}. [{label}] {str(item.get('text') or '')[:500]}")
+        answers = [item for item in turns if item.get("role") not in ("user", lead_id)
+                   and str(item.get("text") or "").strip()][-6:]
+        if answers:
+            lines.append("专家即时回答摘录（供吸收，不要照抄）：")
+            for item in answers:
+                name = item.get("name") or localized_role(str(item.get("role") or ""), locale).get(
+                    "name", str(item.get("role") or ""))
+                lines.append(f"- {name}：{str(item.get('text') or '')[:260]}")
+        extra = ("这是把用户后续追问整合进总结报告：吸收追问里提出的新角度、修正条件、用户约束和待查线索；"
+                 "不要编造新证据；与既有证据冲突的内容不采纳；未被追问推翻的核心判断保持；"
+                 "保留核心判断、关键依据、未决分歧和下一步方向。")
+        prompt = build_prompt(
+            lead_id, case, locale, _board_summary(board),
+            _passages(board, _evidence_window(board, 16)),
+            _revision_lines(draft, "\n".join(lines), extra, with_reply=False),
+        )
+        invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_strong_a"),
+                                    prompt, case_id=case_id)
+        result = _result_dict(invocation)
+        statement = _first_text(result, _TEXT_KEYS)
+        if statement and not looks_like_refusal(statement):
+            adopted, rejected = _revision_lists(result)
+            _save_thesis(case_id, run_id, lead_id, locale, statement, "结合追问重出报告", adopted, rejected)
+    board = _load_board(case_id)
+    _generate_briefing(case, board, run, t, run_id, extra=note or "结合分析结束后的用户追问重新出总结报告")
+    _generate_report(case, _load_board(case_id), t, run_id)
+    _emit(run_id, "report_refreshed", {"note": note[:120] or "结合追问重出报告"})
+
+
+def append_user_turn(run: dict, kind: str, text: str) -> dict:
+    """把用户发言作为圆桌里的一位参与者记入讨论流（无模型席位，但主责必须回应）。"""
+    turns = list(run.get("roundtable") or [])
+    turn = {"role": "user", "name": "用户", "kind": kind, "text": str(text or "").strip()[:1200],
+            "ts": db.utcnow()}
+    if not turn["text"]:
+        return run
+    run["roundtable"] = turns + [turn]
+    db.put_run(run)
+    return run
+
+
+def schedule_user_revision(case_id: str, run_id: str, kind: str, text: str) -> None:
+    """分析结束后用户再发言：主责按用户输入修订研判稿，并刷新简报与报告。"""
+    import threading
+    import uuid
+
+    token = uuid.uuid4().hex[:8]
+
+    def _worker() -> None:
+        try:
+            asyncio.run(_revise_thesis_after_user(case_id, run_id, kind, text, token))
+        except Exception as exc:
+            log.exception("user_revision_failed %s", run_id)
+            _emit(run_id, "answer_failed", {"role": "user_revision", "message": str(exc)})
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+async def _revise_thesis_after_user(case_id: str, run_id: str, kind: str, text: str,
+                                    token: str) -> None:
+    case = db.get_case(case_id)
+    run = db.get_run(run_id)
+    if not case or not run:
+        return
+    locale = case.get("analysis_lang", "zh-CN")
+    t = ui_locale(locale)
+    board = _load_board(case_id)
+    lead_id = _lead_role_id(run)
+    role = get_role(lead_id)
+    if not role:
+        return
+    thesis = _current_thesis(case_id)
+    draft = str(thesis.get("statement") or "")
+    if not draft:
+        mine = next((item for item in board.get("opinion", []) if item.get("role") == lead_id), {})
+        draft = str(mine.get("summary") or "")
+    labels = {"question": "追问", "assertion": "线索陈述（尚未核实）", "hypothesis": "新假设",
+              "directive": "指令", "veto": "否决意见"}
+    label = labels.get(kind, "发言")
+    extra = ""
+    if kind == "assertion":
+        extra = "用户说的是尚未核实的线索，只能记为待核线索或列入待查项，不得写成已证实事实，除非有证据支持。"
+    elif kind == "directive":
+        extra = "用户是本案委托方/决策者，其指令必须体现在修订稿的下一步排查方向或优先级中。"
+    elif kind == "hypothesis":
+        extra = "用户提出了新假设；判断它是否已被现有材料覆盖、或需要什么检验，不必直接当成领先假设。"
+    elif kind == "veto":
+        extra = "用户否决了此前依赖的对象，修订稿不得再把它当作依据。"
+    feedback = f"用户在分析结束后发来{label}：{text[:800]}"
+    if kind == "question":
+        feedback += "\n请直接回应用户的问题，并在必要时修订研判稿。"
+    task = _revision_lines(draft, feedback, extra, with_reply=True)
+    prompt = build_prompt(lead_id, case, locale, _board_summary(board),
+                          _passages(board, _evidence_window(board, 16)), task)
+    invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_strong_a"),
+                                prompt, case_id=case_id)
+    result = _result_dict(invocation)
+    statement = _first_text(result, _TEXT_KEYS)
+    if not statement or looks_like_refusal(statement):
+        return
+    adopted, rejected = _revision_lists(result)
+    _save_thesis(case_id, run_id, lead_id, locale, statement, "用户发言", adopted, rejected)
+    reply = _first_text(result, _REPLY_KEYS) or statement[:200]
+    citations = result.get("citations") if isinstance(result.get("citations"), list) else []
+    refs = [cid for cid in citations if isinstance(cid, str)][:5]
+    run = db.get_run(run_id) or run
+    turns = list(run.get("roundtable") or [])
+    run["roundtable"] = turns + [{"role": lead_id, "text": reply[:900], "refs": refs}]
+    db.put_run(run)
+    await _speak(run_id, lead_id, f"user_{token}", reply[:900], refs)
+    board = _load_board(case_id)
+    _generate_briefing(case, board, run, t, run_id)
+    _generate_report(case, _load_board(case_id), t, run_id)
+    _emit(run_id, "report_refreshed", {"note": text[:120]})
+
+
 async def _answer(case_id: str, run_id: str, text: str, role_id: str,
                   reply_to: str | None, token: str) -> None:
+    """圆桌追问的即时回答：直接回应这句话，不复述方法模板，也不重贴整份结论。"""
     case = db.get_case(case_id)
     run = db.get_run(run_id)
     role = get_role(role_id)
@@ -996,34 +1483,75 @@ async def _answer(case_id: str, run_id: str, text: str, role_id: str,
         return
     board = _load_board(case_id)
     locale = case.get("analysis_lang", "zh-CN")
+    localized = localized_role(role_id, locale)
     mine = next((item for item in board.get("opinion", []) if item.get("role") == role_id), {})
-    lines = [f"user_question：{text[:800]}"]
+    question = re.sub(r"@\S+\s*", "", str(text or "")).strip() or str(text or "").strip()
+    thesis = _current_thesis(case_id)
+    lines = [
+        f"你是{localized.get('name', role_id)}。风格：{localized.get('style', '')}",
+        f"用户在圆桌里的当前追问：{question[:800]}",
+        "这是即时对话追问，不是重新做一次完整分析。必须直接回答用户这句话在问什么，"
+        "第一句先正面表态（是/不是/部分成立/取决于什么），随后用 2 到 3 句给出理由、条件或反例。",
+        "不要重复你此前的整段结论，不要套用‘步骤1/2/3’或方法标签，不要写六段模板；"
+        "如果用户用了类比，要点明类比成立和不成立的地方；总长不超过 220 字。",
+        '只输出 JSON：{"summary": "回答正文"}，不要输出其他字段。',
+    ]
+    if mine.get("summary"):
+        lines.append("你此前的核心立场（只作背景，不要整段抄）：" + str(mine["summary"])[:400])
+    if thesis.get("statement"):
+        lines.append("主责当前研判结论（供参考，不要整段复述）：" + str(thesis["statement"])[:500])
     if reply_to:
         lines.append("用户引用了这句话：" + reply_to[:300])
-    if mine.get("summary"):
-        lines.append("你此前的结论摘要（回答不要与它自相矛盾）：" + str(mine["summary"])[:500])
-    lines.append("直接回答用户，200 至 350 字；有把握才下结论，材料不足就说清楚缺哪一份材料。")
-    prompt = build_prompt(role_id, case, locale, _board_summary(board),
-                          _passages(board, _evidence_window(board, 16)), "\n".join(lines))
+    recent = []
+    for item in (run.get("roundtable") or [])[-6:]:
+        name = item.get("name") or localized_role(item.get("role", ""), locale).get("name", item.get("role", ""))
+        snippet = str(item.get("text") or "").strip()
+        if snippet and item.get("role") != "user":
+            recent.append(f"- {name}：{snippet[:260]}")
+    if recent:
+        lines.append("最近其他发言（避免重复别人刚说过的角度，有补充直接说补充）：\n" + "\n".join(recent[-4:]))
+    prompt = "\n\n".join(lines)
     invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_expert_mid"),
                                 prompt, case_id=case_id)
-    result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
-    answer = str(result.get("summary") or "").strip() or str(mine.get("summary") or "")[:600]
-    if not answer:
+    result = _result_dict(invocation)
+    answer = _first_text(result, _BRIEF_KEYS + _REPLY_KEYS + _TEXT_KEYS)
+    if not answer or looks_like_refusal(answer):
         return
     refs = [cid for cid in result.get("citations", []) if isinstance(cid, str)][:4]
-    await _speak(run_id, role_id, f"ans_{token}", answer, refs)
+    # 把即时回答写回圆桌，后续被 @ 的角色能看到刚才已经有人说过什么
+    run = db.get_run(run_id) or run
+    turns = list(run.get("roundtable") or [])
+    run["roundtable"] = turns + [{
+        "role": role_id, "name": localized.get("name", role_id),
+        "text": answer[:900], "refs": refs,
+    }]
+    db.put_run(run)
+    await _speak(run_id, role_id, f"ans_{token}", answer[:900], refs)
 
 
 async def _roundtable(case: dict, board: dict, run: dict, t: dict, run_id: str) -> str:
     role_ids = [role_id for role_id in (run.get("role_ids") or []) if get_role(role_id)]
     if not role_ids:
         role_ids = ["lead_investigator"]
+    lead_id = _lead_role_id(run)
+    # 其他专家先发言，主责最后听完全部补充与质证再修订研判稿
+    ordered = [role_id for role_id in role_ids if role_id != lead_id]
+    if lead_id in role_ids:
+        ordered.append(lead_id)
+    role_ids = ordered
     while run.get("cursor", 0) < len(role_ids):
         index = run["cursor"]
         role_id = role_ids[index]
+        must_speak = role_id == lead_id
         transcript = run.get("roundtable") or []
-        text, refs = _roundtable_speech(case, board, role_id, transcript, t)
+        if role_id == lead_id:
+            text, refs = _lead_roundtable_speech(case, t, run, transcript, run_id)
+        else:
+            text, refs = _roundtable_speech(case, board, role_id, transcript, t, must_speak=must_speak)
+        if not text and not must_speak:
+            run["cursor"] = index + 1
+            db.put_run(run)
+            continue
         run["roundtable"] = transcript + [{"role": role_id, "text": text, "refs": refs}]
         run["cursor"] = index + 1
         db.put_run(run)
@@ -1037,22 +1565,35 @@ async def _roundtable(case: dict, board: dict, run: dict, t: dict, run_id: str) 
     return "CONTINUE"
 
 
+def _is_no_comment(text: str) -> bool:
+    stripped = text.strip().strip("。.！!~、,， \t\n")
+    return not stripped or stripped in {"无补充", "无", "无意见", "没有补充", "无补充意见",
+                                        "跳过", "暂不发言", "不发言", "不予补充"}
+
+
 def _roundtable_speech(case: dict, board: dict, role_id: str,
-                       transcript: list[dict], t: dict) -> tuple[str, list[str]]:
-    """圆桌发言：把前面已发言的内容喂给模型，让它回应或质疑，而不是念模板。"""
+                       transcript: list[dict], t: dict, must_speak: bool = False) -> tuple[str, list[str]]:
+    """专家圆桌发言：对照主责研判稿，只提专业上能补充、纠正或反对的点；没补充可不说。"""
     role = get_role(role_id) or {}
     locale = case.get("analysis_lang", "zh-CN")
     mine = next((item for item in board.get("opinion", []) if item.get("role") == role_id), {})
     base = str(mine.get("summary") or "")
+    thesis = str(_current_thesis(case["id"]).get("statement") or "")
     lines = ["roundtable：用口语化中文说 120 至 200 字。",
-             "结合你自己的复核结论，明确回应或质疑此前至少一位发言人的判断；不要罗列证据编号，不要整段复述自己的报告。"]
+             "所有人的发言都是在完善主责分析师的研判，不是各自再写一份总结；不要罗列证据编号，不要整段复述自己的报告。"]
+    if thesis:
+        lines.append("主责分析师当前研判稿（供你对照，不要复述）：" + thesis[:1400])
+        lines.append("只提你专业上能补充、纠正或反对主责研判的点；主责已经说过的不要重复。")
+    else:
+        lines.append("结合你自己的复核结论，提出你能补充或纠正本案判断的专业要点。")
+    lines.append("没有新的补充就直接返回空字符串（summary 为空），不要为了发言而复述别人的结论。")
+    if must_speak:
+        lines.append("你是本案主责分析师，必须发言。")
     if transcript:
         lines.append("此前发言：")
         for item in transcript[-5:]:
-            name = localized_role(item["role"], locale).get("name", item["role"])
+            name = item.get("name") or localized_role(item["role"], locale).get("name", item["role"])
             lines.append(f"- {name}：{str(item['text'])[:300]}")
-    else:
-        lines.append("你是第一位发言人，请先给出你对全案的核心判断。")
     if base:
         lines.append("你的复核结论摘要（仅供你自己参考）：" + base[:600])
     prompt = build_prompt(role_id, case, locale, _board_summary(board),
@@ -1061,15 +1602,69 @@ def _roundtable_speech(case: dict, board: dict, role_id: str,
                                 prompt, case_id=case["id"])
     result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
     text = str(result.get("summary") or "").strip()
-    if not text:
+    if _is_no_comment(text):
+        if not must_speak:
+            return "", []
         text = base or t.get("utterance.roundtable.intro", "")
     refs = [cid for cid in result.get("citations", []) if isinstance(cid, str)][:5] or list(mine.get("citations") or [])[:3]
     return text[:1200], refs
 
 
+def _lead_roundtable_speech(case: dict, t: dict, run: dict, transcript: list[dict],
+                            run_id: str) -> tuple[str, list[str]]:
+    """主责在圆桌最后发言：听完专家补充/质证、红队攻击与控辩观点后修订研判稿。"""
+    role_id = _lead_role_id(run)
+    role = get_role(role_id) or {}
+    locale = case.get("analysis_lang", "zh-CN")
+    board = _load_board(case["id"])
+    thesis = _current_thesis(case["id"])
+    draft = str(thesis.get("statement") or "")
+    mine = next((item for item in board.get("opinion", []) if item.get("role") == role_id), {})
+    if not draft:
+        draft = str(mine.get("summary") or "")
+    feedback = ["圆桌发言与质证意见："]
+    for item in transcript[-8:]:
+        name = item.get("name") or localized_role(item["role"], locale).get("name", item["role"])
+        feedback.append(f"- {name}：{str(item['text'])[:350]}")
+    attacks = board.get("attack") or []
+    if attacks:
+        feedback.append("红队攻击与检验：")
+        for attack in attacks[:4]:
+            feedback.append(f"- {str(attack.get('attack_type') or '')[:80]}："
+                            f"{str(attack.get('concrete_test') or '')[:220]}")
+    legal = [o for o in (board.get("opinion") or [])
+             if o.get("role") in ("prosecutor_view", "defense_counsel")]
+    if legal:
+        feedback.append("控辩双方观点：")
+        for op in legal:
+            name = localized_role(op.get("role", ""), locale).get("name", op.get("role", ""))
+            feedback.append(f"- {name}：{str(op.get('summary') or '')[:450]}")
+    task = _revision_lines(draft, "\n".join(feedback))
+    prompt = build_prompt(role_id, case, locale, _board_summary(board),
+                          _passages(board, _evidence_window(board, 16)), task)
+    try:
+        invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_strong_a"),
+                                    prompt, case_id=case["id"])
+    except Exception:
+        log.exception("lead_roundtable_revision_failed")
+        invocation = {}
+    result = _result_dict(invocation)
+    statement = _first_text(result, _TEXT_KEYS)
+    if statement and not looks_like_refusal(statement):
+        adopted, rejected = _revision_lists(result)
+        _save_thesis(case["id"], run_id, role_id, locale, statement, "P8", adopted, rejected)
+        citations = result.get("citations") if isinstance(result.get("citations"), list) else []
+        refs = [cid for cid in citations if isinstance(cid, str)][:5] or list(mine.get("citations") or [])[:3]
+        return statement[:1800], refs
+    return _roundtable_speech(case, board, role_id, transcript, t, must_speak=True)
+
+
 def _lead_role_id(run: dict) -> str:
-    """主责角色：优先 lead_investigator，否则取选角顺序里的第一位。"""
+    """主责角色：优先推荐配置指定的主责，其次 lead_investigator，最后取选角顺序第一位。"""
     ids = [role_id for role_id in (run.get("role_ids") or []) if get_role(role_id)]
+    declared = run.get("lead_role_id")
+    if declared and declared in ids:
+        return declared
     if "lead_investigator" in ids:
         return "lead_investigator"
     return ids[0] if ids else "lead_investigator"
@@ -1085,6 +1680,7 @@ def _generate_briefing(case: dict, board: dict, run: dict, t: dict, run_id: str,
     if not role:
         return
     locale = case.get("analysis_lang", "zh-CN")
+    light = (run or {}).get("profile") == "light"
     role_name = localized_role(role_id, locale).get("name", role_id)
     stats_records = board.get("ach_stat", [])
     stats = stats_records[0] if stats_records else {}
@@ -1092,19 +1688,31 @@ def _generate_briefing(case: dict, board: dict, run: dict, t: dict, run_id: str,
                     if h.get("id") == stats.get("leading_hypothesis_id")), None)
     facts = [str(e.get("what") or e.get("statement") or "")[:120]
              for e in (board.get("evidence") or [])[:12]]
+    thesis = _current_thesis(case["id"])
+    thesis_text = str(thesis.get("statement") or "")
     opinions_text = []
-    for item in (board.get("opinion") or [])[:8]:
-        name = localized_role(item.get("role", ""), locale).get("name", item.get("role", ""))
-        opinions_text.append(f"- {name}：{str(item.get('summary') or '')[:350]}")
+    if not thesis_text:
+        for item in (board.get("opinion") or [])[:8]:
+            name = localized_role(item.get("role", ""), locale).get("name", item.get("role", ""))
+            opinions_text.append(f"- {name}：{str(item.get('summary') or '')[:350]}")
     blocks = [
-        f"你是本案主责分析师（{role_name}）。风格要求：{localized_role(role_id, locale).get('style', '')}",
-        f"案件问题：{case.get('question', '')}",
-        "已核实事实（不要引用编号）：\n" + "\n".join(f"- {f}" for f in facts if f),
+        f"你是本次咨询的主责分析师（{role_name}）。风格要求：{localized_role(role_id, locale).get('style', '')}",
+        f"用户问题：{case.get('question', '')}",
+        "材料要点（不要引用编号）：\n" + "\n".join(f"- {f}" for f in facts if f),
     ]
+    research_notes = board.get("research") or []
+    if research_notes:
+        blocks.append(
+            "联网资料（外部公开信息，仅作背景参考；引用时写明来源站点或日期，不要编造链接）：\n"
+            + web_research.format_research_for_prompt(research_notes, limit=6)
+        )
     if extra:
         blocks.append(
             "用户追加的内容（尚未核实、未进入证据池，只能作为待核线索，不得当作已证实事实）：" + extra[:800]
         )
+    if thesis_text:
+        blocks.append("你的最终研判稿（已由你综合各轮专家补充与质证修订形成，简报必须以它为准，不要另起结论）：\n"
+                      + thesis_text[:4000])
     if leading:
         blocks.append("当前评估最高的情形（供你判断，不要照搬措辞）：" + str(leading.get("statement") or "")[:400])
     if opinions_text:
@@ -1115,26 +1723,46 @@ def _generate_briefing(case: dict, board: dict, run: dict, t: dict, run_id: str,
     gaps = sorted(board.get("gap") or [], key=lambda g: g.get("priority", 3))[:5]
     if gaps:
         blocks.append("待补材料：" + "；".join(str(g.get("what") or g.get("mission") or "")[:100] for g in gaps))
-    blocks.append(
-        "请以案情室口头简报的方式写四段自然段，段与段之间空一行：\n"
-        "第一段：发生了什么，两三句讲清已核实的核心事实。\n"
-        "第二段：最可能的情形，一到两个，说明理由，每条带置信词（很可能/可能/无法判断）。\n"
-        "第三段：下一步查什么，按优先级给三到五条具体动作，写清查谁、查什么、查哪份记录。\n"
-        "第四段：边界，现在不能说什么（不得指认个人、不做人格诊断），以及什么新证据会推翻上述判断。"
-    )
-    blocks.append(
-        "硬性要求：不要写小标题、不要分点编号、不要出现“步骤”“现场完整性”“MO”“签名”等方法标签，"
-        "不要出现任何证据或假设编号；总长600至900字；"
-        '只输出 JSON：{"summary": "简报正文，四段之间空一行"}，不要输出其它解释。'
-    )
+    if light:
+        blocks.append(
+            "请直接回答用户的问题，分成四段自然段，段与段之间空一行：\n"
+            "第一段：用两三句复述你的处境判断与核心结论（推荐怎么做、不建议怎么做）。\n"
+            "第二段：给出推荐方案和理由，写清选项之间的取舍，不要只罗列两方观点。\n"
+            "第三段：说明主要风险信号、止损线，以及接下来最值得做的 2 到 4 个可执行动作（含核实什么、观察多久）。\n"
+            "第四段：边界与推翻条件，说明哪些是推断、哪些信息还缺，什么新情况会改变建议。"
+        )
+        blocks.append(
+            "硬性要求：不要写小标题、不要分点编号、不要出现证据或假设编号、不要堆方法标签；"
+            "不要写“调取卷宗、保管链、构成要件”这类办案用语；不要引入研判稿之外的新结论；总长450至800字；"
+            "如有联网资料，可引用其中的关键数字并说明来源，但不得把它当成已核实事实；"
+            '只输出 JSON：{"summary": "建议正文，四段之间空一行"}，不要输出其它解释。'
+        )
+    else:
+        blocks.append(
+            "请以案情室口头简报的方式写四段自然段，段与段之间空一行：\n"
+            "第一段：发生了什么，两三句讲清已核实的核心事实。\n"
+            "第二段：最可能的情形，一到两个，说明理由，每条带置信词（很可能/可能/无法判断）。\n"
+            "第三段：下一步查什么，按优先级给三到五条具体动作，写清查谁、查什么、查哪份记录。\n"
+            "第四段：边界，现在不能说什么（不得指认个人、不做人格诊断），以及什么新证据会推翻上述判断。"
+        )
+        blocks.append(
+            "硬性要求：不要写小标题、不要分点编号、不要出现“步骤”“现场完整性”“MO”“签名”等方法标签，"
+            "不要出现任何证据或假设编号；不要引入研判稿之外的新结论；总长600至900字；"
+            '只输出 JSON：{"summary": "简报正文，四段之间空一行"}，不要输出其它解释。'
+        )
     prompt = "\n\n".join(blocks)
     invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_strong_a"),
                                 prompt, case_id=case["id"])
-    result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
-    text = str(result.get("summary") or result.get("raw") or "").strip()
+    result = _result_dict(invocation)
+    text = _first_text(result, _BRIEF_KEYS)
+    if not text or looks_like_refusal(text):
+        text = ""
     if not text:
-        longer = [v for v in result.values() if isinstance(v, str) and len(v) > 60]
+        longer = [v for v in result.values()
+                  if isinstance(v, str) and len(v) > 60 and not looks_like_refusal(v)]
         text = max(longer, key=len) if longer else ""
+    if not text and thesis_text:
+        text = thesis_text
     if not text:
         return
     text = re.sub(r"[(（\[【]?\s*(?:ev|hyp|mx|att|gap|iss|src)_[0-9a-zA-Z_]+[)）\]】]?", "", text)
@@ -1160,7 +1788,33 @@ def _generate_report(case: dict, board: dict, t: dict, run_id: str) -> None:
     leading = next((h for h in board.get("hypothesis", []) if h["id"] == leading_id), None)
     evidence = board.get("evidence", [])
     cells = board.get("matrix_cell", [])
+    # 画像跨角色合并：同一维度只取第一个给出内容的角色，避免互相矛盾
+    profile_dims = ["sex_age", "relationship_to_victims", "access_and_cover", "lifestyle_routine",
+                    "social_and_risk", "residence_transport", "likely_prior", "why_now"]
+    profile_rows: list[dict] = []
+    seen_dims: set[str] = set()
+    evidence_id_set = {e["id"] for e in evidence}
+    for op in board.get("opinion", []):
+        profile = op.get("offender_profile") if isinstance(op.get("offender_profile"), dict) else {}
+        for dim in profile_dims:
+            if dim in seen_dims:
+                continue
+            item = profile.get(dim)
+            if not isinstance(item, dict):
+                continue
+            value = str(item.get("value") or "").strip()
+            if not value:
+                continue
+            seen_dims.add(dim)
+            profile_rows.append({
+                "dimension": t.get(f"profile.{dim}", dim),
+                "value": value[:220],
+                "basis": [b for b in (item.get("basis") or []) if b in evidence_id_set][:3],
+                "falsifier": str(item.get("falsifier") or "").strip()[:180],
+                "role": op.get("role_name") or op.get("role") or "",
+            })
     by_id = {e["id"]: e for e in evidence}
+    hyp_titles = {h["id"]: str(h.get("title") or h["id"]) for h in board.get("hypothesis", [])}
     support_rank = {"CC": 0, "C": 1}
     refute_rank = {"II": 0, "I": 1}
     support: list[tuple[int, dict]] = []
@@ -1172,25 +1826,59 @@ def _generate_report(case: dict, board: dict, t: dict, run_id: str) -> None:
         if not item:
             continue
         rating = cell.get("rating")
+        entry = {
+            "id": item["id"],
+            "source_id": item.get("source_id", ""),
+            "rating": rating,
+            "rationale": str(cell.get("rationale") or "").strip(),
+            "quote": str(item.get("quote") or "").strip()[:220],
+        }
         if rating in support_rank:
-            support.append((support_rank[rating], item))
+            support.append((support_rank[rating], entry))
         elif rating in refute_rank:
-            refute.append((refute_rank[rating], item))
+            refute.append((refute_rank[rating], entry))
     # 依据要来自对这条假设打支持分的格子，而不是证据窗口里的前几条
-    leading_support = [item for _, item in sorted(support, key=lambda x: x[0])][:5]
-    leading_refute = [item for _, item in sorted(refute, key=lambda x: x[0])][:5]
-    leading_evidence = leading_support or evidence[:5]
-    independent = len({e["source_id"] for e in leading_evidence})
+    leading_support = [entry for _, entry in sorted(support, key=lambda x: x[0])][:6]
+    leading_refute = [entry for _, entry in sorted(refute, key=lambda x: x[0])][:6]
+    independent = len({entry["source_id"] for entry in leading_support})
     refuted = sum(1 for c in cells if c.get("hypothesis_id") == leading_id and c.get("rating") in ("I", "II"))
     confidence = confidence_from_counts(independent, refuted, 1 if leading else 3)
+    locale = case.get("analysis_lang", "zh-CN")
+    legal_role_ids = {"prosecutor_view", "defense_counsel"}
+    expert_opinions: list[dict] = []
+    legal_opinions: list[dict] = []
+    for op in board.get("opinion", []):
+        role_id = op.get("role") or ""
+        summary = str(op.get("summary") or "").strip()
+        if not summary:
+            continue
+        role = localized_role(role_id, locale) if get_role(role_id) else {}
+        item = {
+            "role": role_id,
+            "role_name": role.get("name") or op.get("role_name") or role_id,
+            "summary": summary,
+        }
+        if role_id in legal_role_ids:
+            legal_opinions.append(item)
+        else:
+            expert_opinions.append(item)
+    thesis = _current_thesis(case["id"])
+    thesis_changes = thesis.get("changes") or []
+    run_meta = db.get_run(run_id) or {}
     payload = {
         "t": t,
         "case": case,
+        "light": run_meta.get("profile") == "light",
         "briefing": (board.get("briefing") or [None])[0],
+        "thesis": thesis or None,
+        "thesis_adopted": [c for c in thesis_changes if c.get("decision") == "adopted"],
+        "thesis_rejected": [c for c in thesis_changes if c.get("decision") == "rejected"],
         "sources": db.list_sources(case["id"]),
+        "research_notes": board.get("research", []),
         "evidence": evidence,
         "events": board.get("event", []),
         "hypotheses": board.get("hypothesis", []),
+        "hyp_titles": hyp_titles,
         "stats": stats,
         "cells": cells,
         "attacks": board.get("attack", []),
@@ -1199,8 +1887,11 @@ def _generate_report(case: dict, board: dict, t: dict, run_id: str) -> None:
         "issues": board.get("issue", []),
         "fact_only": bool(case.get("fact_only")),
         "leading": leading,
-        "leading_evidence": leading_evidence,
+        "leading_support": leading_support,
         "leading_refute": leading_refute,
+        "expert_opinions": expert_opinions,
+        "legal_opinions": legal_opinions,
+        "profile_rows": profile_rows,
         "confidence": confidence,
         "confidence_basis": t.get("confidence.basis", ""),
         "change_items": [t.get("change.1", ""), t.get("change.2", "")],

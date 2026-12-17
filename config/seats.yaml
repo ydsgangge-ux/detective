@@ -29,6 +29,16 @@ seats:
     model: deterministic-verifier
     temperature: 0.0
     lang_strength: {zh: high, en: high}
+  # 联网资料员：检索计划用 deepseek-flash，Search / Fetch 共用这把 DeepSeek key
+  # 也可用环境变量 DEEPSEEK_SEARCH_API_KEY / DEEPSEEK_API_KEY 提供密钥
+  seat_web_search:
+    provider: openai_compatible
+    model: deepseek-flash
+    base_url: https://api.deepseek.com/v1
+    api_key: ""
+    temperature: 0.1
+    max_tokens: 2000
+    lang_strength: {zh: high, en: high}
 fallbacks:
   seat_strong_b: [seat_strong_a]
   seat_strong_c: [seat_strong_a]

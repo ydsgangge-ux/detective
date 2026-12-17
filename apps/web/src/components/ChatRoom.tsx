@@ -104,7 +104,12 @@ export function ChatRoom({
   const stickToBottom = useRef(true)
   const [atBottom, setAtBottom] = useState(true)
 
-  const roleNames = useMemo(() => Object.fromEntries(roles.map((role) => [role.id, role.name])), [roles])
+  // 聊天里只能 @ 当前这场分析实际在场的角色
+  const activeRoles = useMemo(() => {
+    const ids = run?.role_ids?.length ? run.role_ids : roles.map((role) => role.id)
+    return ids.map((id) => roles.find((role) => role.id === id) || { id, name: id })
+  }, [run?.role_ids, roles])
+  const roleNames = useMemo(() => Object.fromEntries(activeRoles.map((role) => [role.id, role.name])), [activeRoles])
   const roleName = (id: string) => roleNames[id] || id
   const evidenceById = useMemo(
     () => Object.fromEntries((board.board.evidence || []).map((item) => [item.id, item])),
@@ -259,7 +264,7 @@ export function ChatRoom({
       ? undefined
       : /^(all|全体|所有人|大家)$/i.test(mention)
         ? '*'
-        : roles.find((role) => role.name === mention)?.id
+        : activeRoles.find((role) => role.name === mention || role.id === mention)?.id
     const quote = replyTo?.text
     setText('')
     setReplyTo(null)
@@ -311,7 +316,7 @@ export function ChatRoom({
             <button className={`btn ${voiceOn ? 'primary' : 'secondary'}`} onClick={toggleVoice}>
               {t('chat.voice', { defaultValue: '语音' })} {voiceOn ? t('chat.voice_on', { defaultValue: '开' }) : t('chat.voice_off', { defaultValue: '关' })}
             </button>
-            <span className="member-count">{t('chat.members', { n: roles.length })}</span>
+            <span className="member-count">{t('chat.members', { n: activeRoles.length })}</span>
             <span className={`pill ${run?.status || 'draft'}`}>{t(`status.${run?.status || 'draft'}`)}</span>
             <button className="btn secondary" onClick={() => onOpenBoard('overview')}>{t('chat.board')}</button>
           </div>
@@ -422,7 +427,7 @@ export function ChatRoom({
               value={text}
               onChange={setText}
               onEnter={send}
-              roles={roles}
+              roles={activeRoles}
               placeholder={t('chat.placeholder')}
             />
             <button className="btn primary send-btn" disabled={!canSend} onClick={send}>{t('chat.send')}</button>

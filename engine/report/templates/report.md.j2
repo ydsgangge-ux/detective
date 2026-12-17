@@ -15,6 +15,49 @@
 {{ briefing.text }}
 
 {% endif %}
+{% if thesis and thesis.statement %}
+## {{ t['report.section.thesis'] }}
+
+*{{ t['report.thesis.version'] }}{{ thesis.version }} · {{ thesis.role_name }}*
+
+{{ thesis.statement }}
+
+{% if thesis_adopted -%}
+**{{ t['report.thesis.adopted'] }}**
+
+{% for c in thesis_adopted -%}
+- {{ c.get('from') or t['report.thesis.unnamed'] }}：{{ c.point }}{% if c.reason %}（{{ c.reason }}）{% endif %}
+{% endfor %}
+{% endif -%}
+{% if thesis_rejected -%}
+**{{ t['report.thesis.rejected'] }}**
+
+{% for c in thesis_rejected -%}
+- {{ c.get('from') or t['report.thesis.unnamed'] }}：{{ c.point }}{% if c.reason %}（{{ c.reason }}）{% endif %}
+{% endfor %}
+{% endif -%}
+{% endif %}
+{% if research_notes %}
+## 联网资料（外部参考）
+
+{% for r in research_notes[:8] -%}
+- **{{ r.title }}** — {{ r.url }}{% if r.date %}（{{ r.date[:10] }}）{% endif %}｜可信度：{{ r.confidence }}{% if r.authority is not none %}｜权威性：{{ r.authority }}{% endif %}
+  {{ (r.excerpt or r.summary or '')[:300] }}
+{% endfor %}
+
+{% endif %}
+{% if profile_rows %}
+## {{ t['report.section.profile'] }}
+
+{{ t['report.profile_note'] }}
+
+| {{ t['report.profile.dimension'] }} | {{ t['report.profile.value'] }} | {{ t['col.evidence'] }} | {{ t['report.profile.falsifier'] }} |
+|---|---|---|---|
+{% for row in profile_rows -%}
+| {{ row.dimension }} | {{ row.value }} | {{ row.basis|join(', ') or '—' }} | {{ row.falsifier or '—' }} |
+{% endfor %}
+
+{% endif %}
 ## {{ t['report.section.summary'] }}
 
 {{ case.question }}
@@ -27,6 +70,7 @@
 | {{ s.id }} | {{ s.title }} | {{ s.type }} | {{ s.lang }} | {{ s.reliability_grade }} | {{ s.integrity.hash }} |
 {% endfor %}
 
+{% if not light %}
 ## {{ t['report.section.timeline'] }}
 
 | {{ t['col.time'] }} | {{ t['col.event'] }} | {{ t['col.evidence'] }} | {{ t['board.status'] }} |
@@ -41,14 +85,10 @@
 
 ## {{ t['report.section.hypotheses'] }}
 
-| {{ t['col.hypothesis'] }} | {{ t['report.refutation'] }} | {{ t['board.status'] }} |
-|---|---|---|
+| ID | {{ t['col.hypothesis'] }} | {{ t['report.refutation'] }} | {{ t['report.support'] }} | {{ t['board.status'] }} |
+|---|---|---|---|---|
 {% for h in stats.ranking -%}
-| {{ h }} | {{ stats.hypotheses[h].refutation_score }} | {{ stats.hypotheses[h].status }} |
-{% endfor %}
-
-{% for cell in cells -%}
-- {{ cell.evidence_id }} × {{ cell.hypothesis_id }} = `{{ cell.rating }}` ({{ cell.diagnosticity }}); {{ cell.rationale }}
+| {{ h }} | {{ hyp_titles.get(h, h) }} | {{ stats.hypotheses[h].refutation_score }} | {{ stats.hypotheses[h].support_score }} | {{ stats.hypotheses[h].status }} |
 {% endfor %}
 
 ## {{ t['report.section.leading'] }}
@@ -56,19 +96,33 @@
 {% if leading -%}
 - {{ t['report.leading'] }}: {{ leading.title }} [{{ leading.id }}]
 - {{ t['report.confidence'] }}: {{ confidence }} ({{ confidence_basis }})
-{% for ev in leading_evidence -%}
-- [{{ ev.id }}] {{ ev.quote }}
+- {{ t['report.statement'] }}: {{ leading.statement }}
+- {{ t['report.leading_basis'] }}:
+{% for item in leading_support -%}
+  - [{{ item.id }}] `{{ item.rating }}` {{ item.rationale }} —— {{ item.quote }}
 {% endfor %}
 {% if leading_refute -%}
 - {{ t['report.refuted_by'] }}:
-{% for ev in leading_refute -%}
-- [{{ ev.id }}] {{ ev.quote }}
+{% for item in leading_refute -%}
+  - [{{ item.id }}] `{{ item.rating }}` {{ item.rationale }} —— {{ item.quote }}
 {% endfor %}
 {% endif -%}
 {% else -%}
 {{ t['report.insufficient'] }}
 {% endif %}
+{% endif %}
 
+{% if expert_opinions -%}
+## {{ t['report.section.opinions'] }}
+
+{% for op in expert_opinions -%}
+### {{ op.role_name }}
+
+{{ op.summary }}
+
+{% endfor -%}
+{% endif -%}
+{% if not light %}
 ## {{ t['report.section.redteam'] }}
 
 {% for a in attacks -%}
@@ -91,6 +145,18 @@
 {{ t['legal.no_issues'] }}
 {% endif %}
 
+{% if legal_opinions -%}
+### {{ t['report.legal_views'] }}
+
+{% for op in legal_opinions -%}
+#### {{ op.role_name }}
+
+{{ op.summary }}
+
+{% endfor -%}
+{% endif -%}
+{% endif %}
+{% if not light %}
 ## {{ t['report.section.gaps'] }}
 
 | {{ t['col.priority'] }} | {{ t['col.question'] }} | {{ t['col.suggestions'] }} | {{ t['col.hypothesis'] }} |
@@ -117,8 +183,15 @@
 
 {{ t['disclaimer.legal'] }}
 
+## {{ t['report.section.matrix'] }}
+
+{% for cell in cells -%}
+- {{ cell.evidence_id }} × {{ cell.hypothesis_id }} = `{{ cell.rating }}` ({{ cell.diagnosticity }}); {{ cell.rationale }}
+{% endfor %}
+
 ## {{ t['report.section.index'] }}
 
 {% for ev in evidence -%}
 - [{{ ev.id }}] {{ ev.source_id }}#{{ ev.locator.page }}:{{ ev.locator.char_start }}-{{ ev.locator.char_end }} — {{ ev.quote }}
 {% endfor %}
+{% endif %}

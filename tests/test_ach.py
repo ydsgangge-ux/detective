@@ -26,7 +26,7 @@ def test_leading_hypothesis_has_minimum_refutation_score():
     assert stats["hypotheses"]["hyp_2"]["refutation_score"] > 0
     assert stats["diagnosticity"]["ev_1"]["grade"] == "high"
     assert stats["diagnosticity"]["ev_2"]["grade"] == "low"
-    assert stats["method"] == "minimum_refutation_score"
+    assert stats["method"] == "min_refutation_on_diagnostic_evidence"
 
 
 def test_disagreement_is_preserved_not_averaged():

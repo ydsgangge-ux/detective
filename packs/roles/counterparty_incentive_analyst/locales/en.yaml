@@ -14,7 +14,7 @@ chk_counterparty_incentive_analyst_5: Is at least one alternative explanation of
 chk_counterparty_incentive_analyst_6: Are the losses compared for the truth-telling and lying cases, with a decision under unverifiable conditions and the evidence that would overturn it?
 role.counterparty_incentive_analyst.method.step.1: List every revenue stream - one-off fees, repeat purchases, prepayment, platform commission, cuts, red packets - with amount and frequency
 role.counterparty_incentive_analyst.method.step.2: Estimate the cost structure - goods or service cost, acquisition cost, labour and venue, refund and compliance cost - giving a margin range where possible and marking gaps where not
-role.counterparty_incentive_analyst.method.step.3: Identify the direction of incentives - what each behaviour means for them financially: sale, repeat purchase, refund, complaint, exposure
+role.counterparty_incentive_analyst.method.step.3: 'Identify the direction of incentives - what each behaviour means for them financially: sale, repeat purchase, refund, complaint, exposure'
 role.counterparty_incentive_analyst.method.step.4: Identify constraints and fears - administrative penalties, platform bans, collective complaints, media exposure, cash flow, real-name and filing thresholds
 role.counterparty_incentive_analyst.method.step.5: Break down the workflow - acquisition, trust building, conversion, delivery, delay, repeat sale or disappearance - and who owns each step
 role.counterparty_incentive_analyst.method.step.6: Infer what the model is betting on - probability, face-saving, time windows, information asymmetry, or amounts below filing thresholds

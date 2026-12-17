@@ -10,15 +10,26 @@ RELIABILITY_WEIGHT = {"A": 1.0, "B": 0.9, "C": 0.75, "D": 0.5, "E": 0.3, "F": 0.
 # 证据若无法区分假设，它的打分对排序几乎没有意义，只能占很小权重
 DIAGNOSTICITY_WEIGHT = {"high": 1.0, "medium": 0.5, "low": 0.15}
 
-_REFUTE_TEXT = re.compile(r"反驳|不支持|不符|相悖|矛盾|冲突|无法解释|不一致|削弱|否证|不相容|抵触")
+_REFUTE_TEXT = re.compile(r"反驳|不支持|不符|相悖|冲突|无法解释|削弱|否证|不相容|抵触")
 _SUPPORT_TEXT = re.compile(r"支持|一致|吻合|印证|佐证|符合|确认")
 _STRONG_TEXT = re.compile(r"强烈|直接|完全|决定性|明确|彻底")
+_NEGATIONS = ("不", "无", "未", "非", "没", "并非", "难以", "无法", "缺乏")
+
+
+def _has_affirmative_refutation(text: str) -> bool:
+    """只有肯定语气才算出反驳；“不冲突/无矛盾/与…无关”这类否定和中性表述不算。"""
+    for match in _REFUTE_TEXT.finditer(text or ""):
+        prefix = text[max(0, match.start() - 4):match.start()]
+        if any(neg in prefix for neg in _NEGATIONS):
+            continue
+        return True
+    return False
 
 
 def _text_direction(text: str) -> str:
     """从理由文字判断这条证据对该假设的方向。"""
-    refute = bool(_REFUTE_TEXT.search(text))
-    support = bool(_SUPPORT_TEXT.search(text))
+    refute = _has_affirmative_refutation(text)
+    support = bool(_SUPPORT_TEXT.search(text or ""))
     if refute and not support:
         return "refutes"
     if support and not refute:
@@ -31,6 +42,8 @@ def _consistent_rating(rating: str, rationale: str) -> str:
 
     理由写“强烈反驳”却给出 N，会让根本没被检验的假设免于扣分。
     合并后的理由会按评估员分段拼接，逐段判断，任一段判定为反驳就按那段定档。
+    否定句（如“与…不冲突”）不是反驳，不能据此把 N 改成 I；判断一律以评估器给出的
+    direction+strength 推出的档位为主，这里只纠正明显写明反驳却给了非负面档位的情况。
     """
     if rating not in RATING_SCORE:
         return "N"

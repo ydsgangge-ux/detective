@@ -5,7 +5,8 @@ from typing import Any
 from ..config import app_config
 
 
-def check_gate(phase: str, case: dict, sources: list[dict], board: dict[str, list[dict]]) -> dict[str, Any]:
+def check_gate(phase: str, case: dict, sources: list[dict], board: dict[str, list[dict]],
+               profile: str | None = None) -> dict[str, Any]:
     """Exit gates from §5. Always return code + params, never UI sentences."""
     if phase == "P0":
         if not case.get("jurisdiction") or not case.get("perspective"):
@@ -14,6 +15,8 @@ def check_gate(phase: str, case: dict, sources: list[dict], board: dict[str, lis
 
     if phase == "P1":
         if not sources:
+            if profile == "light":
+                return _ok()
             return _fail("no_sources", {})
         missing = [s["id"] for s in sources if not s.get("type") or not s.get("reliability_grade")]
         if missing:
@@ -23,6 +26,8 @@ def check_gate(phase: str, case: dict, sources: list[dict], board: dict[str, lis
     if phase == "P2":
         evidence = board.get("evidence", [])
         if not evidence:
+            if profile == "light":
+                return _ok()
             return _fail("no_evidence", {})
         verified = sum(1 for e in evidence if e.get("verified"))
         rate = verified / len(evidence)
@@ -50,6 +55,9 @@ def check_gate(phase: str, case: dict, sources: list[dict], board: dict[str, lis
         return _ok()
 
     if phase == "P8":
+        # 轻咨询的 P8 是做通用质量管理评估师的质证与主责修订，不生成红队攻击条目
+        if profile == "light":
+            return _ok()
         attacks = board.get("attack", [])
         effective = [a for a in attacks if a.get("concrete_test")]
         if not effective:

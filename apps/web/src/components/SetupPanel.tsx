@@ -13,6 +13,15 @@ interface Props {
   onRunStarted: () => void
 }
 
+const TIMEZONE_OPTIONS = [
+  { value: 'Asia/Shanghai', labelKey: 'timezone.shanghai' },
+  { value: 'Asia/Hong_Kong', labelKey: 'timezone.hong_kong' },
+  { value: 'Asia/Tokyo', labelKey: 'timezone.tokyo' },
+  { value: 'UTC', labelKey: 'timezone.utc' },
+  { value: 'America/New_York', labelKey: 'timezone.new_york' },
+  { value: 'America/Los_Angeles', labelKey: 'timezone.los_angeles' },
+]
+
 export function SetupPanel({ config, cases, selected, onSelect, onCreated, onChanged, onRunStarted }: Props) {
   const { t } = useTranslation()
   const [error, setError] = useState('')
@@ -38,22 +47,36 @@ export function SetupPanel({ config, cases, selected, onSelect, onCreated, onCha
   })
   const [file, setFile] = useState<File | null>(null)
   const [squadRoles, setSquadRoles] = useState<{ id: string; name: string; seat: string; recommended: boolean }[]>([])
+  const [squadInfo, setSquadInfo] = useState<{
+    profile: string
+    lead_role_id: string
+    reason: string
+    web_research_available: boolean
+  } | null>(null)
   const [chosen, setChosen] = useState<string[]>([])
 
   useEffect(() => {
     if (!selected) {
       setSquadRoles([])
       setChosen([])
+      setSquadInfo(null)
       return
     }
     api.squad(selected.id)
       .then((response) => {
         setSquadRoles(response.roles)
         setChosen(response.recommended)
+        setSquadInfo({
+          profile: response.profile,
+          lead_role_id: response.lead_role_id,
+          reason: response.reason,
+          web_research_available: response.web_research_available,
+        })
       })
       .catch(() => {
         setSquadRoles([])
         setChosen([])
+        setSquadInfo(null)
       })
   }, [selected?.id])
 
@@ -192,7 +215,7 @@ export function SetupPanel({ config, cases, selected, onSelect, onCreated, onCha
             <span>{t('field.analysis_lang')}</span>
             <select value={caseForm.analysis_lang} onChange={(e) => caseField('analysis_lang', e.target.value)}>
               {(config?.supported_locales || ['zh-CN', 'en']).map((item) => (
-                <option key={item} value={item}>{item}</option>
+                <option key={item} value={item}>{t(`locale.${item}`, { defaultValue: item })}</option>
               ))}
             </select>
           </label>
@@ -214,7 +237,7 @@ export function SetupPanel({ config, cases, selected, onSelect, onCreated, onCha
           </label>
           <label className="span-2">
             <span>{t('field.parties')}</span>
-            <input value={caseForm.parties} onChange={(e) => caseField('parties', e.target.value)} placeholder="A, B" />
+            <input value={caseForm.parties} onChange={(e) => caseField('parties', e.target.value)} placeholder={t('field.parties_placeholder')} />
           </label>
           <label>
             <span>{t('field.incident_date')}</span>
@@ -222,7 +245,11 @@ export function SetupPanel({ config, cases, selected, onSelect, onCreated, onCha
           </label>
           <label>
             <span>{t('field.timezone')}</span>
-            <input value={caseForm.timezone} onChange={(e) => caseField('timezone', e.target.value)} />
+            <select value={caseForm.timezone} onChange={(e) => caseField('timezone', e.target.value)}>
+              {TIMEZONE_OPTIONS.map((item) => (
+                <option key={item.value} value={item.value}>{t(item.labelKey)}</option>
+              ))}
+            </select>
           </label>
         </div>
         <div className="actions">
@@ -273,14 +300,16 @@ export function SetupPanel({ config, cases, selected, onSelect, onCreated, onCha
               <span>{t('field.source_lang')}</span>
               <select value={sourceForm.lang} onChange={(e) => sourceField('lang', e.target.value)}>
                 {(config?.supported_locales || ['zh-CN', 'en']).map((lang) => (
-                  <option key={lang} value={lang}>{lang}</option>
+                  <option key={lang} value={lang}>{t(`locale.${lang}`, { defaultValue: lang })}</option>
                 ))}
               </select>
             </label>
             <label>
               <span>{t('col.grade')}</span>
               <select value={sourceForm.reliability_grade} onChange={(e) => sourceField('reliability_grade', e.target.value)}>
-                {['A', 'B', 'C', 'D', 'E', 'F'].map((grade) => <option key={grade}>{grade}</option>)}
+                {['A', 'B', 'C', 'D', 'E', 'F'].map((grade) => (
+                  <option key={grade} value={grade}>{t(`grade.${grade}`, { defaultValue: grade })}</option>
+                ))}
               </select>
             </label>
             <label className="span-2">
@@ -300,6 +329,18 @@ export function SetupPanel({ config, cases, selected, onSelect, onCreated, onCha
               <span className="badge">{chosen.length}/{squadRoles.length}</span>
             </div>
             <small className="muted">{t('squad.hint')}</small>
+            {squadInfo && (
+              <div className="squad-summary">
+                <div>
+                  <strong>{t('squad.profile')}：{t(`squad.profile.${squadInfo.profile}`, { defaultValue: squadInfo.profile })}</strong>
+                  <span> · {t('squad.lead')}：{squadRoles.find((role) => role.id === squadInfo.lead_role_id)?.name || squadInfo.lead_role_id}</span>
+                </div>
+                <small className="muted">{squadInfo.reason}</small>
+                <small className="muted">
+                  {squadInfo.web_research_available ? t('squad.web_ready') : t('squad.web_missing')}
+                </small>
+              </div>
+            )}
             <div className="squad-grid">
               {squadRoles.map((role) => (
                 <label key={role.id} className={`squad-item ${chosen.includes(role.id) ? 'active' : ''}`}>
@@ -309,7 +350,7 @@ export function SetupPanel({ config, cases, selected, onSelect, onCreated, onCha
                     onChange={(e) => toggleRole(role.id, e.target.checked)}
                   />
                   <span>{role.name}</span>
-                  <small className="muted">{role.seat}</small>
+                  <small className="muted">{t(`seat.${role.seat}`, { defaultValue: role.seat })}</small>
                 </label>
               ))}
             </div>

@@ -39,6 +39,7 @@ export default function App() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [streamNonce, setStreamNonce] = useState(0)
+  const [replyWatch, setReplyWatch] = useState<{ caseId: string; runId: string; markerSeq: number; expected: number } | null>(null)
   const lastSeq = useRef(0)
 
   const errorText = (exc: unknown) => {
@@ -175,7 +176,7 @@ export default function App() {
     setBusy(true)
     setError('')
     try {
-      await api.userInput(selectedId, run.id, {
+      const result = await api.userInput(selectedId, run.id, {
         kind, text, lang: selectedCase?.analysis_lang || 'zh-CN',
         target_role: meta?.targetRole, reply_to: meta?.quote,
       })
@@ -184,12 +185,53 @@ export default function App() {
       setEvents(snapshot.items)
       setStreamNonce((value) => value + 1)
       await loadBoard(selectedId)
+      // 跑完的 run 不再连 SSE，后台专家回答要轮询事件流才能显示出来
+      if (run.status === 'done') {
+        const markerSeq = snapshot.items.reduce((max, item) => Math.max(max, Number(item.seq) || 0), 0)
+        const expected = Math.max(1, result?.routed_to?.length || 1)
+        setReplyWatch({ caseId: selectedId, runId: run.id, markerSeq, expected })
+      }
     } catch (exc) {
       setError(errorText(exc))
     } finally {
       setBusy(false)
     }
   }
+
+  useEffect(() => {
+    if (!replyWatch) return
+    let cancelled = false
+    let timer = 0
+    const startedAt = Date.now()
+    const tick = async () => {
+      if (cancelled) return
+      try {
+        const snapshot = await api.events(replyWatch.caseId, replyWatch.runId)
+        if (cancelled) return
+        setEvents(snapshot.items)
+        const replies = snapshot.items.filter(
+          (item) => (Number(item.seq) || 0) > replyWatch.markerSeq && item.type === 'utterance_end',
+        ).length
+        if (replies >= replyWatch.expected) {
+          await loadBoard(replyWatch.caseId).catch(() => undefined)
+          setReplyWatch(null)
+          return
+        }
+      } catch {
+        // 轮询失败不阻塞输入，下一轮继续
+      }
+      if (Date.now() - startedAt > 120000) {
+        setReplyWatch(null)
+        return
+      }
+      timer = window.setTimeout(tick, 1500)
+    }
+    timer = window.setTimeout(tick, 1200)
+    return () => {
+      cancelled = true
+      if (timer) window.clearTimeout(timer)
+    }
+  }, [replyWatch, loadBoard])
 
   const pause = async () => {
     if (!run) return
@@ -315,7 +357,14 @@ export default function App() {
             <RoundtableView caseId={selectedId} run={run} events={events} onRunChanged={() => loadBoard(selectedId)} />
           )}
           {tab === 'report' && (
-            <ReportView caseId={selectedId} version={board.report_version} reportCase={selectedCase} />
+            <ReportView
+              caseId={selectedId}
+              version={board.report_version}
+              versions={board.report_versions || (board.report_version ? [board.report_version] : [])}
+              runId={run?.id}
+              reportCase={selectedCase}
+              onRefresh={() => loadBoard(selectedId)}
+            />
           )}
           <footer className="disclaimer">{t('disclaimer.analysis')}</footer>
         </main>

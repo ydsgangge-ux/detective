@@ -1,0 +1,81 @@
+id: web_research_librarian
+version: 1.0.0
+extends: base_expert
+display:
+  name_key: role.web_research_librarian.name
+  speaking: true
+identity:
+  persona_key: role.web_research_librarian.persona
+  style_key: role.web_research_librarian.style
+mission_key: role.web_research_librarian.mission
+scope:
+  accepts_sources:
+  - all
+  out_of_scope_key: role.web_research_librarian.out_of_scope
+visibility:
+  sees:
+  - case_card
+  - board_summary
+  - scope_sources
+  hidden_until_phase:
+    hypotheses: P7
+  private_inputs: true
+  isolated_phases:
+  - P5
+  - P6
+  - P7
+methods:
+  playbooks: []
+  frameworks:
+  - uncertainty_ranges
+checklist:
+- chk_web_research_librarian_1
+- chk_web_research_librarian_2
+- chk_web_research_librarian_3
+- chk_web_research_librarian_4
+- chk_web_research_librarian_5
+tools:
+  allowed:
+  - web_search
+  - web_fetch
+  forbidden: []
+output_schema: schemas/expert_opinion.json
+output_rules:
+- cite_evidence_id
+- state_cannot_conclude
+- state_uncertainty
+- provide_if_then_prediction
+constraints:
+- no_person_identification
+- no_fabricated_evidence
+- handoff_out_of_scope
+- no_sycophancy
+model:
+  seat: seat_web_search
+  temperature: 0.1
+  max_tokens: 2000
+limits:
+  max_turns_per_phase: 3
+  max_context_tokens: 24000
+quality_gates:
+  require_citation_verification: false
+  require_uncertainty_statement: true
+method_spec:
+  steps:
+  - role.web_research_librarian.method.step.1
+  - role.web_research_librarian.method.step.2
+  - role.web_research_librarian.method.step.3
+  - role.web_research_librarian.method.step.4
+  - role.web_research_librarian.method.step.5
+  conclusion_scale:
+  - cannot_assess
+  - research_lead
+  confidence_ceiling: medium
+  forbidden_inferences:
+  - person_identification
+  - fabricated_source
+  - guaranteed_outcome
+  required_fields:
+  - method_basis
+  - conclusion_level
+  - limitations

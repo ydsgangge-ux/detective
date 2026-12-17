@@ -55,7 +55,7 @@ constraints:
 model:
   seat: seat_strong_a
   temperature: 0.3
-  max_tokens: 2500
+  max_tokens: 1600
 limits:
   max_turns_per_phase: 3
   max_context_tokens: 24000

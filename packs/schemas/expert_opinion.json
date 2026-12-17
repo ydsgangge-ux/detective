@@ -41,6 +41,63 @@
       "items": {
         "type": "string"
       }
+    },
+    "offender_profile": {
+      "type": "object",
+      "description": "供排查用的画像，不指向具体个人；每项都要写依据与推翻条件",
+      "properties": {
+        "sex_age": {
+          "$ref": "#/definitions/profile_item"
+        },
+        "relationship_to_victims": {
+          "$ref": "#/definitions/profile_item"
+        },
+        "access_and_cover": {
+          "$ref": "#/definitions/profile_item"
+        },
+        "lifestyle_routine": {
+          "$ref": "#/definitions/profile_item"
+        },
+        "social_and_risk": {
+          "$ref": "#/definitions/profile_item"
+        },
+        "residence_transport": {
+          "$ref": "#/definitions/profile_item"
+        },
+        "likely_prior": {
+          "$ref": "#/definitions/profile_item"
+        },
+        "why_now": {
+          "$ref": "#/definitions/profile_item"
+        }
+      }
+    }
+  },
+  "definitions": {
+    "profile_item": {
+      "type": "object",
+      "required": [
+        "value",
+        "basis",
+        "falsifier"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "description": "给排查用的类别性描述，不写姓名或唯一可识别指向"
+        },
+        "basis": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "支撑该项的证据 id"
+        },
+        "falsifier": {
+          "type": "string",
+          "description": "如果推错，会看到什么"
+        }
+      }
     }
   }
 }

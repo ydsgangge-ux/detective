@@ -113,7 +113,6 @@ export default function MentionTextarea({ value, onChange, onEnter, roles, place
               }}
             >
               <span>{role.name}</span>
-              <small className="muted">{role.id}</small>
             </button>
           ))}
         </div>
