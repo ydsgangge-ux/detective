@@ -159,6 +159,7 @@
   "report.section.redteam": "7. 红队意见与未解决分歧",
   "report.section.gaps": "8. 取证缺口与建议",
   "report.section.change": "9. 什么新证据会改变本结论",
+  "report.change.redteam": "红队检验",
   "report.section.limits": "10. 局限、不确定性与偏误检查",
   "report.section.disclaimer": "11. 声明与人工复核",
   "report.section.matrix": "附录 A：ACH 评分明细（全量）",

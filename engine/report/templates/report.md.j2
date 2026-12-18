@@ -173,9 +173,13 @@
 
 ## {{ t['report.section.limits'] }}
 
+{% if machine_translation -%}
 - {{ t['notice.machine_translation'] }}
+{% endif -%}
 - {{ t['disclaimer.legal'] }}
+{% if not llm_used -%}
 - {{ t['notice.no_key'] }}
+{% endif -%}
 
 ## {{ t['report.section.disclaimer'] }}
 

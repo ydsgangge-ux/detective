@@ -159,6 +159,7 @@
   "report.section.redteam": "7. Red team and unresolved disagreement",
   "report.section.gaps": "8. Evidence gaps and collection suggestions",
   "report.section.change": "9. What new evidence would change this conclusion",
+  "report.change.redteam": "Red-team test",
   "report.section.limits": "10. Limitations, uncertainty and bias checks",
   "report.section.disclaimer": "11. Disclaimers and human review",
   "report.section.matrix": "Appendix A: Full ACH rating matrix",

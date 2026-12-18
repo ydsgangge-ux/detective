@@ -55,6 +55,7 @@ PROMPT_TEMPLATE = """# Your identity
 5. Do not emit self-reported probability percentages.
 6. Output language = {analysis_lang}; quoted original passages remain in their original language; JSON keys and enum values stay in English codes.
 7. The `summary` must answer every specialty-method step in order; compress wording when space is tight, but never omit a step's finding.
+8. Put every field required by your specialty method (such as `conclusion_level`, `method_basis`, `limitations`, `alternative_explanations`, `offender_profile`) at the top level of the JSON, not only inside `summary`; pick `conclusion_level` from the allowed values listed above.
 """
 
 
@@ -182,6 +183,19 @@ def _method_section(role: dict, localized: dict) -> str:
     ])
 
 
+def _fit_passages_json(passages: list[dict], limit: int = 18000) -> str:
+    """把证据片段序列化成 JSON；超限时先压缩引文再截尾，保证 JSON 不会被切断。"""
+    text = json.dumps(passages, ensure_ascii=False)
+    if len(text) <= limit:
+        return text
+    trimmed = [{**item, "quote": str(item.get("quote", ""))[:240]} for item in passages]
+    text = json.dumps(trimmed, ensure_ascii=False)
+    while trimmed and len(text) > limit:
+        trimmed.pop()
+        text = json.dumps(trimmed, ensure_ascii=False)
+    return text
+
+
 def build_prompt(
     role_id: str,
     case: dict,
@@ -207,7 +221,7 @@ def build_prompt(
         }, ensure_ascii=False),
         jurisdiction_snippets=json.dumps({"jurisdiction": case.get("jurisdiction")}, ensure_ascii=False),
         board_view=json.dumps(board_view, ensure_ascii=False)[:8000],
-        passages=json.dumps(passages, ensure_ascii=False)[:12000],
+        passages=_fit_passages_json(passages),
         phase_task=phase_task,
         playbook_steps="\n".join(f"- {p['name']}: " + "; ".join(p["steps"]) for p in playbooks),
         checklist="\n".join(f"- {item}" for item in localized.get("checklist", [])),

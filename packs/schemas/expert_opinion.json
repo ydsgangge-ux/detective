@@ -6,7 +6,11 @@
     "summary",
     "cannot_conclude",
     "uncertainty",
-    "citations"
+    "citations",
+    "conclusion_level",
+    "method_basis",
+    "limitations",
+    "alternative_explanations"
   ],
   "properties": {
     "role": {
@@ -41,6 +45,22 @@
       "items": {
         "type": "string"
       }
+    },
+    "conclusion_level": {
+      "type": "string",
+      "description": "从本角色 method_spec.conclusion_scale 允许值中选一个；没有专科方法时写结论层级短语"
+    },
+    "method_basis": {
+      "type": "string",
+      "description": "按本角色方法步骤说明依据与推理路径"
+    },
+    "limitations": {
+      "type": "string",
+      "description": "材料或方法上的局限，以及最容易出错的地方"
+    },
+    "alternative_explanations": {
+      "type": "string",
+      "description": "与当前结论竞争的其他解释及其检验方式"
     },
     "offender_profile": {
       "type": "object",

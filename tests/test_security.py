@@ -36,6 +36,6 @@ def test_model_provider_not_allowlisted_falls_back(isolated_db, monkeypatch):
 def test_budget_consumption_and_exceeded(isolated_db):
     first = consume_tokens("case_security", 10)
     assert first["used"] == 10
-    second = consume_tokens("case_security", 200000)
+    second = consume_tokens("case_security", 300000)
     assert second["allowed"] is False
     assert budget_status("case_security")["used"] == 10

@@ -13,7 +13,7 @@ from ..i18n import ui_locale
 from ..legal import build_issues
 from ..qc.ach import compute_ach_stats, merge_evaluator_cells
 from ..qc.gates import check_gate
-from ..qc.method_gate import check_method_output
+from ..qc.method_gate import check_method_output, missing_field_names, normalize_method_output
 from ..report.render import render_docx, render_markdown, render_pdf
 from ..runtime.roles import build_prompt, gateway, get_role, list_roles, localized_role, looks_like_refusal
 from .squad import recommend_squad, recommend_roles
@@ -224,7 +224,7 @@ def _revise_thesis_p5(case: dict, board: dict, run_id: str, lead_id: str,
         feedback_lines.append(f"- {item['name']}：{str(item['text'])[:350]}")
     task = _revision_lines(draft, "\n".join(feedback_lines))
     prompt = build_prompt(lead_id, case, locale, _board_summary(board),
-                          _passages(board, _evidence_window(board, 20)), task)
+                          _passages(board, _evidence_window(board)), task)
     try:
         invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_strong_a"),
                                     prompt, case_id=case["id"])
@@ -546,19 +546,64 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
         def record(role_id: str, role: dict, localized: dict, invocation: dict,
                    discussion: list[dict], utt_prefix: str) -> str:
             """把一次调用落成看板意见；返回可进入讨论流的发言文本。"""
-            result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
-            citations = [cid for cid in result.get("citations", []) if cid in evidence_ids]
+            raw_result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
+            raw_citations = raw_result.get("citations", []) if isinstance(raw_result.get("citations"), list) else []
+            citations = [cid for cid in raw_citations if cid in evidence_ids]
+            existing = db.get_board_record(case["id"], "opinion", f"op_{role_id}") or {}
+            summary = str(raw_result.get("summary") or "").strip()
+            mission_fallback = localized.get("mission", "")
+            if not summary and utt_prefix == "p5":
+                # 模型把内容写在专科方法字段里而漏了 summary 时，不让意见退化成任务说明
+                summary = str(raw_result.get("discussion_reply") or raw_result.get("method_basis") or "").strip()
+            result = normalize_method_output(role, raw_result, citations=citations,
+                                             locale=locale, summary=summary)
+            violations = check_method_output(role, result)
+            if violations and invocation.get("mode") == "llm":
+                # 解析/命名容错后仍缺专科必填字段时，定向补写一次，而不是直接判降级
+                missing = missing_field_names(violations)
+                if missing:
+                    try:
+                        spec = role.get("method_spec") or {}
+                        scale = spec.get("conclusion_scale") or []
+                        repair_lines = [
+                            "method_completion：你上一轮输出的 JSON 缺少专科方法必填字段：" + "、".join(missing) + "。",
+                            "请依据你上一轮的结论与已给材料补齐这些字段，只输出包含 summary 与缺失字段的 JSON，不要写无关内容。",
+                        ]
+                        if scale:
+                            repair_lines.append("conclusion_level 只能从以下值中选一个：" + ", ".join(scale) + "。")
+                        repair_lines.append("上一轮输出：")
+                        repair_lines.append(json.dumps(raw_result, ensure_ascii=False)[:5000])
+                        prompt = build_prompt(role_id, case, locale, _board_summary(board),
+                                              _passages(board, evidence_ids), "\n".join(repair_lines))
+                        repaired_inv = gateway.invoke(role.get("model", {}).get("seat", "seat_expert_mid"),
+                                                      prompt, case_id=case["id"])
+                        repaired = repaired_inv.get("result") if isinstance(repaired_inv.get("result"), dict) else {}
+                        if repaired_inv.get("mode") == "llm" and repaired:
+                            merged = dict(result)
+                            for key, value in repaired.items():
+                                if key not in merged or merged.get(key) in (None, "", [], {}):
+                                    merged[key] = value
+                            result = normalize_method_output(role, merged, citations=citations,
+                                                             locale=locale, summary=summary)
+                            _emit(run_id, "method_repair", {"role": role_id, "missing": missing})
+                    except Exception as exc:  # 补写失败不阻断流程，最终仍走降级
+                        log.warning("method_repair_failed role=%s: %s", role_id, exc)
+            if not summary:
+                summary = str(result.get("summary") or result.get("discussion_reply") or result.get("method_basis") or "").strip()
+            rescued_citations = result.get("citations")
+            if isinstance(rescued_citations, list):
+                filtered = [cid for cid in rescued_citations if cid in evidence_ids]
+                if filtered:
+                    citations = filtered
             uncertainty = result.get("uncertainty")
             if uncertainty not in {"high", "medium", "low", "insufficient"}:
                 uncertainty = "insufficient"
-            existing = db.get_board_record(case["id"], "opinion", f"op_{role_id}") or {}
-            summary = str(result.get("summary") or "").strip()
             opinion = {
                 "id": f"op_{role_id}",
                 "role": role_id,
                 "lang": locale,
                 # 第二轮是补充，不覆盖第一轮的独立结论
-                "summary": summary or existing.get("summary") or localized.get("mission", ""),
+                "summary": summary or existing.get("summary") or mission_fallback,
                 "cannot_conclude": str(result.get("cannot_conclude") or t.get("opinion.cannot_conclude", "")),
                 "uncertainty": uncertainty,
                 "uncertainty_note": t.get("opinion.uncertainty", ""),
@@ -571,12 +616,14 @@ async def _execute_phase(phase, case, sources, board, run, t, run_id):
                 "confidence": result.get("confidence"),
                 "method_basis": result.get("method_basis"),
                 "limitations": result.get("limitations"),
+                "alternative_explanations": result.get("alternative_explanations"),
                 "invocation": {k: v for k, v in invocation.items() if k != "result"},
             }
             if utt_prefix == "p5b":
                 opinion["discussion_reply"] = summary
-                if existing.get("summary"):
-                    opinion["summary"] = existing["summary"]
+                existing_summary = str(existing.get("summary") or "").strip()
+                if existing_summary and existing_summary != mission_fallback:
+                    opinion["summary"] = existing_summary
             violations = check_method_output(role, result)
             if violations:
                 opinion["method_audit"] = {"violations": violations, "downgraded": True}
@@ -751,17 +798,19 @@ EXPERT_ROLES = ["evidence_analyst", "timeline_analyst", "link_analyst",
 LEGAL_ROLES = {"evidence_law_officer", "defense_counsel", "prosecutor_view", "issue_spotter"}
 
 
-def _evidence_window(board: dict, limit: int = 28) -> list[str]:
-    """按来源轮转取样，保证每份材料都有代表，避免专家只看到某一卷的开头几句。"""
+def _evidence_window(board: dict, limit: int | None = None) -> list[str]:
+    """按来源轮转取样，保证每份材料都有代表；默认返回全部证据，避免截断关键条目。"""
     grouped: dict[str, list[str]] = {}
     for item in board.get("evidence", []):
         grouped.setdefault(item.get("source_id", ""), []).append(item["id"])
     picked: list[str] = []
     depth = 0
-    while len(picked) < limit:
+    total = sum(len(ids) for ids in grouped.values())
+    cap = total if limit is None else min(limit, total)
+    while len(picked) < cap:
         added = False
         for ids in grouped.values():
-            if depth < len(ids) and len(picked) < limit:
+            if depth < len(ids) and len(picked) < cap:
                 picked.append(ids[depth])
                 added = True
         if not added:
@@ -1370,7 +1419,7 @@ async def _regenerate_report_with_followups(case_id: str, run_id: str, note: str
                  "保留核心判断、关键依据、未决分歧和下一步方向。")
         prompt = build_prompt(
             lead_id, case, locale, _board_summary(board),
-            _passages(board, _evidence_window(board, 16)),
+            _passages(board, _evidence_window(board)),
             _revision_lines(draft, "\n".join(lines), extra, with_reply=False),
         )
         invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_strong_a"),
@@ -1450,7 +1499,7 @@ async def _revise_thesis_after_user(case_id: str, run_id: str, kind: str, text: 
         feedback += "\n请直接回应用户的问题，并在必要时修订研判稿。"
     task = _revision_lines(draft, feedback, extra, with_reply=True)
     prompt = build_prompt(lead_id, case, locale, _board_summary(board),
-                          _passages(board, _evidence_window(board, 16)), task)
+                          _passages(board, _evidence_window(board)), task)
     invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_strong_a"),
                                 prompt, case_id=case_id)
     result = _result_dict(invocation)
@@ -1597,7 +1646,7 @@ def _roundtable_speech(case: dict, board: dict, role_id: str,
     if base:
         lines.append("你的复核结论摘要（仅供你自己参考）：" + base[:600])
     prompt = build_prompt(role_id, case, locale, _board_summary(board),
-                          _passages(board, _evidence_window(board, 12)), "\n".join(lines))
+                          _passages(board, _evidence_window(board)), "\n".join(lines))
     invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_expert_mid"),
                                 prompt, case_id=case["id"])
     result = invocation.get("result") if isinstance(invocation.get("result"), dict) else {}
@@ -1641,7 +1690,7 @@ def _lead_roundtable_speech(case: dict, t: dict, run: dict, transcript: list[dic
             feedback.append(f"- {name}：{str(op.get('summary') or '')[:450]}")
     task = _revision_lines(draft, "\n".join(feedback))
     prompt = build_prompt(role_id, case, locale, _board_summary(board),
-                          _passages(board, _evidence_window(board, 16)), task)
+                          _passages(board, _evidence_window(board)), task)
     try:
         invocation = gateway.invoke(role.get("model", {}).get("seat", "seat_strong_a"),
                                     prompt, case_id=case["id"])
@@ -1865,6 +1914,26 @@ def _generate_report(case: dict, board: dict, t: dict, run_id: str) -> None:
     thesis = _current_thesis(case["id"])
     thesis_changes = thesis.get("changes") or []
     run_meta = db.get_run(run_id) or {}
+    change_items: list[str] = []
+    if leading:
+        for pred in (leading.get("untested_predictions") or []):
+            text = str(pred).strip()
+            if text:
+                change_items.append(text[:320])
+    for attack in (board.get("attack") or []):
+        expected = str(attack.get("expected_if_attack_valid") or "").strip()
+        if expected:
+            change_items.append(t.get("report.change.redteam", "红队检验") + "：" + expected[:280])
+        if len(change_items) >= 6:
+            break
+    if not change_items:
+        change_items = [t.get("change.1", ""), t.get("change.2", "")]
+    change_items = change_items[:6]
+    llm_used = any(op.get("generated_by") == "llm" for op in board.get("opinion", []))
+    machine_translation = bool(
+        set(case.get("source_langs") or [])
+        - set(case.get("report_langs") or [case.get("analysis_lang", "zh-CN")])
+    )
     payload = {
         "t": t,
         "case": case,
@@ -1894,7 +1963,9 @@ def _generate_report(case: dict, board: dict, t: dict, run_id: str) -> None:
         "profile_rows": profile_rows,
         "confidence": confidence,
         "confidence_basis": t.get("confidence.basis", ""),
-        "change_items": [t.get("change.1", ""), t.get("change.2", "")],
+        "change_items": change_items,
+        "llm_used": llm_used,
+        "machine_translation": machine_translation,
         "generated_at": db.utcnow(),
     }
     markdown = render_markdown(payload)

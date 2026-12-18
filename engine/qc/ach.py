@@ -168,7 +168,9 @@ def compute_ach_stats(
         # 完全没有支持的假设不能压过有支持的假设；既无支持也无数反驳说明根本没被检验
         no_support = 0 if item["ranked_support"] > 0 else 1
         untested = 1 if item["untested"] else 0
-        return (no_support, untested, item["ranked_refutation"], -item["ranked_support"])
+        # 净诊断分 = 诊断性支持 - 诊断性反驳：避免支持分远低于领先者的低概率假设仅因少一条反驳排第一
+        net = item["ranked_support"] - item["ranked_refutation"]
+        return (no_support, untested, -net, -item["ranked_support"])
 
     ranked = sorted(hypothesis_stats.values(), key=rank_key)
     if ranked:
@@ -179,5 +181,5 @@ def compute_ach_stats(
         "ranking": [h["id"] for h in ranked],
         "leading_hypothesis_id": ranked[0]["id"] if ranked else None,
         "cell_source": "synthetic" if cells and all(c.get("synthetic") for c in cells) else "evaluator",
-        "method": "min_refutation_on_diagnostic_evidence",
+        "method": "net_diagnostic_score",
     }
